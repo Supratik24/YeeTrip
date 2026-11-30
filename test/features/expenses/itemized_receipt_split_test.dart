@@ -107,6 +107,8 @@ GRAND TOTAL:                 ₹ 1,595.00
         200,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.ensureVisible(itemsSegment);
+      await tester.pumpAndSettle();
       await tester.tap(itemsSegment);
       await tester.pumpAndSettle();
 
@@ -116,6 +118,8 @@ GRAND TOTAL:                 ₹ 1,595.00
         150,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.ensureVisible(addItemBtn);
+      await tester.pumpAndSettle();
       await tester.tap(addItemBtn);
       await tester.pumpAndSettle();
 
