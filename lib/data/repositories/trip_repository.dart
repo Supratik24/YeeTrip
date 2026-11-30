@@ -419,9 +419,15 @@ class DriftTripRepository implements TripRepository {
       }
     }
 
-    // Load gallery photo count
+    // Load gallery photo, place pin, and recurring expense counts
     final photoRows = await (_db.select(_db.tripPhotos)
           ..where((p) => p.tripId.equals(row.id)))
+        .get();
+    final placeRows = await (_db.select(_db.tripPlaces)
+          ..where((p) => p.tripId.equals(row.id)))
+        .get();
+    final recurringRows = await (_db.select(_db.recurringExpenses)
+          ..where((r) => r.tripId.equals(row.id) & r.isActive.equals(true)))
         .get();
 
     return TripWithDetails(
@@ -443,6 +449,8 @@ class DriftTripRepository implements TripRepository {
       itineraryCompletedCount: itineraryCompletedCount,
       nextItineraryTitle: nextItineraryTitle,
       photoCount: photoRows.length,
+      placeCount: placeRows.length,
+      recurringCount: recurringRows.length,
     );
   }
 }
