@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/constants/budget_templates.dart';
 import '../../../../core/constants/categories.dart';
 import '../../../../core/money.dart';
 import '../../../../core/widgets/responsive_center.dart';
@@ -88,6 +89,21 @@ class _BudgetSlidersScreenState extends ConsumerState<BudgetSlidersScreen> {
       _hasChanges = true;
     });
     _saveAllocations(silent: true);
+  }
+
+  void _applyTemplate(BudgetTemplate template) {
+    setState(() {
+      _allocations = Map.from(template.allocations);
+      _dragStartAllocations = null;
+      _hasChanges = true;
+    });
+    _saveAllocations(silent: true);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Applied "${template.name}" preset (${template.tagline})'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   Future<void> _saveAllocations({bool silent = false}) async {
@@ -236,6 +252,28 @@ class _BudgetSlidersScreenState extends ConsumerState<BudgetSlidersScreen> {
                   ),
                 ],
               ),
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Quick Preset Templates strip
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: BudgetTemplate.all.map((tpl) {
+                final isCurrent = mapEquals(_allocations, tpl.allocations);
+                return Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ActionChip(
+                    key: Key('slider_template_chip_${tpl.id}'),
+                    avatar: isCurrent
+                        ? Icon(Icons.check, size: 14, color: theme.colorScheme.primary)
+                        : const Icon(Icons.auto_fix_high_outlined, size: 14),
+                    label: Text(tpl.name),
+                    onPressed: () => _applyTemplate(tpl),
+                  ),
+                );
+              }).toList(),
             ),
           ),
           const SizedBox(height: 12),
