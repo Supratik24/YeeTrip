@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/auth/auth_models.dart';
 import '../../../../core/auth/auth_providers.dart';
+import '../../../../core/constants/budget_templates.dart';
 import '../../../../core/constants/currencies.dart';
 import '../../../../core/money.dart';
 import '../../../../core/notifications/notification_providers.dart';
@@ -59,6 +60,7 @@ class _TripSetupScreenState extends ConsumerState<TripSetupScreen> {
   DateTime? _startDate;
   DateTime? _endDate;
   String _selectedCurrency = 'INR';
+  String _selectedTemplateId = 'balanced';
   Map<String, int>? _suggestedAllocations;
   String? _travelersError;
   bool _isSubmitting = false;
@@ -269,7 +271,8 @@ class _TripSetupScreenState extends ConsumerState<TripSetupScreen> {
         travelerPhones:
             _travelerPhones.isNotEmpty ? _travelerPhones : null,
         currency: _selectedCurrency,
-        allocations: _suggestedAllocations,
+        allocations: _suggestedAllocations ??
+            BudgetTemplate.byId(_selectedTemplateId).allocations,
       );
 
       if (_startDate != null) {
@@ -482,7 +485,7 @@ class _TripSetupScreenState extends ConsumerState<TripSetupScreen> {
                 ),
                 const SizedBox(height: 12),
 
-                // Smart / AI Budget Suggester trigger
+                // Smart / AI Budget Suggester trigger & Budget Templates
                 Align(
                   alignment: Alignment.centerLeft,
                   child: ActionChip(
@@ -498,6 +501,40 @@ class _TripSetupScreenState extends ConsumerState<TripSetupScreen> {
                           : 'Suggest Smart Budget with AI',
                     ),
                     onPressed: _openBudgetSuggester,
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                Text(
+                  'Budget template preset',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: BudgetTemplate.all.map((tpl) {
+                      final selected = _suggestedAllocations == null &&
+                          _selectedTemplateId == tpl.id;
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ChoiceChip(
+                          key: Key('budget_template_chip_${tpl.id}'),
+                          label: Text(tpl.name),
+                          selected: selected,
+                          visualDensity: VisualDensity.compact,
+                          onSelected: (_) {
+                            setState(() {
+                              _selectedTemplateId = tpl.id;
+                              _suggestedAllocations = null;
+                            });
+                          },
+                        ),
+                      );
+                    }).toList(),
                   ),
                 ),
                 const SizedBox(height: 12),
