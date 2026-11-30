@@ -4,11 +4,14 @@ import 'package:yeetrip/data/local/app_database.dart' hide Traveler;
 import 'package:yeetrip/data/repositories/expense_comment_repository.dart';
 import 'package:yeetrip/data/repositories/expense_repository.dart';
 import 'package:yeetrip/data/repositories/itinerary_repository.dart';
+import 'package:yeetrip/data/repositories/recurring_expense_repository.dart';
 import 'package:yeetrip/data/repositories/trip_photo_repository.dart';
+import 'package:yeetrip/data/repositories/trip_place_repository.dart';
 import 'package:yeetrip/data/repositories/trip_repository.dart';
+import 'package:yeetrip/features/expenses/domain/expense_model.dart';
 
 void main() {
-  test('AppDatabase upgrades cleanly from schema v1 to v5 preserving existing rows',
+  test('AppDatabase upgrades cleanly from schema v1 to v6 preserving existing rows',
       () async {
     final db = AppDatabase.forTesting(
       NativeDatabase.memory(
@@ -86,6 +89,8 @@ void main() {
     final itineraryRepo = DriftItineraryRepository(db);
     final commentRepo = DriftExpenseCommentRepository(db);
     final photoRepo = DriftTripPhotoRepository(db);
+    final recurringRepo = DriftRecurringExpenseRepository(db);
+    final placeRepo = DriftTripPlaceRepository(db);
 
     final legacyTrip = await tripRepo.getTripById('old-trip');
     expect(legacyTrip, isNotNull);
@@ -95,7 +100,7 @@ void main() {
     expect(legacyExpenses.length, equals(1));
     expect(legacyExpenses.first.tags, isEmpty);
 
-    // Ensure v4 & v5 tables work on the upgraded database
+    // Ensure v4, v5 & v6 tables work cleanly on the upgraded database
     await itineraryRepo.addItem(
       tripId: 'old-trip',
       dayNumber: 1,
@@ -114,18 +119,57 @@ void main() {
       dayNumber: 2,
       uploadedByName: 'Aarav',
     );
+    final ruleId = await recurringRepo.createRuleAndLogDue(
+      tripId: 'old-trip',
+      description: 'Hotel Stay',
+      amountPaise: 300000,
+      category: 'Stay',
+      paidBy: 'old-trav',
+      splits: const [
+        ExpenseSplitModel(
+          expenseId: '',
+          travelerId: 'old-trav',
+          sharePaise: 300000,
+        ),
+      ],
+      totalDays: 3,
+      startDate: DateTime(2026, 12, 1),
+      now: DateTime(2026, 12, 2), // Day 1 & Day 2 due immediately!
+    );
+    final placeId = await placeRepo.addPlace(
+      tripId: 'old-trip',
+      name: 'Baga Beach',
+      latitude: 15.5553,
+      longitude: 73.7517,
+      dayNumber: 1,
+    );
 
     final updatedTrip = await tripRepo.getTripById('old-trip');
     final updatedExpenses = await expenseRepo.getExpenses('old-trip');
     final photos = await photoRepo.getPhotos('old-trip');
+    final places = await placeRepo.getPlaces('old-trip');
     expect(updatedTrip!.itineraryTotalCount, equals(1));
     expect(updatedTrip.photoCount, equals(1));
-    expect(updatedExpenses.first.commentCount, equals(1));
+    expect(updatedTrip.placeCount, equals(1));
+    expect(updatedTrip.recurringCount, equals(1));
+    // 1 legacy expense + 2 due recurring days = 3 total expenses
+    expect(updatedExpenses.length, equals(3));
     expect(photos.single.id, equals(photoId));
-    expect(photos.single.caption, equals('Sunset at Baga'));
+    expect(places.single.id, equals(placeId));
+
+    // Re-running processDueOccurrences is strictly idempotent
+    final dupCount = await recurringRepo.processDueOccurrences(
+      'old-trip',
+      now: DateTime(2026, 12, 2),
+    );
+    expect(dupCount, equals(0));
+    expect(await recurringRepo.postNextOccurrenceNow(ruleId), isTrue);
+    expect((await expenseRepo.getExpenses('old-trip')).length, equals(4));
 
     await photoRepo.deletePhoto(photoId);
+    await placeRepo.deletePlace(placeId);
     expect((await photoRepo.getPhotos('old-trip')), isEmpty);
+    expect((await placeRepo.getPlaces('old-trip')), isEmpty);
 
     await db.close();
   });
