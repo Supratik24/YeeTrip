@@ -150,3 +150,46 @@ class TripPhotos extends Table {
   @override
   Set<Column> get primaryKey => {id};
 }
+
+/// RecurringExpenses table
+/// Schedules daily auto-logged expenses (e.g. hotel room ₹X/night for N days).
+class RecurringExpenses extends Table {
+  TextColumn get id => text()();
+  TextColumn get tripId =>
+      text().references(Trips, #id, onDelete: KeyAction.cascade)();
+  TextColumn get description => text()();
+  IntColumn get amountPaise => integer()();
+  TextColumn get category => text()();
+  TextColumn get paidBy =>
+      text().references(Travelers, #id, onDelete: KeyAction.cascade)();
+  TextColumn get splitsJson => text()();
+  IntColumn get totalDays => integer()();
+  IntColumn get generatedDaysCount => integer().withDefault(const Constant(0))();
+  DateTimeColumn get startDate => dateTime()();
+  TextColumn get notes => text().nullable()();
+  TextColumn get tagsJson => text().withDefault(const Constant('[]'))();
+  BoolColumn get isActive => boolean().withDefault(const Constant(true))();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// TripPlaces table
+/// Offline place pins ("Places we visited") with lat/lng coordinates.
+class TripPlaces extends Table {
+  TextColumn get id => text()();
+  TextColumn get tripId =>
+      text().references(Trips, #id, onDelete: KeyAction.cascade)();
+  TextColumn get name => text()();
+  TextColumn get category => text().withDefault(const Constant('Spot'))();
+  RealColumn get latitude => real()();
+  RealColumn get longitude => real()();
+  TextColumn get addressNote => text().nullable()();
+  IntColumn get dayNumber => integer().withDefault(const Constant(1))();
+  BoolColumn get visited => boolean().withDefault(const Constant(true))();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
