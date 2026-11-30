@@ -250,6 +250,7 @@ class TripListScreen extends ConsumerWidget {
                                 expenseRepo: ref.read(expenseRepositoryProvider),
                                 itineraryRepo:
                                     ref.read(itineraryRepositoryProvider),
+                                placeRepo: ref.read(tripPlaceRepositoryProvider),
                               );
                               if (context.mounted) {
                                 context.go('/trips/$tripId');
