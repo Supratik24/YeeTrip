@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 
 import '../../../../core/constants/categories.dart';
 import '../../../../core/money.dart';
+import '../../../../core/services/payment_listener_provider.dart';
 import '../../../../core/widgets/responsive_center.dart';
 import '../../../../data/providers.dart';
 import '../../../trips/domain/trip_model.dart';
@@ -14,6 +15,7 @@ import '../../domain/expense_filter.dart';
 import '../../domain/expense_model.dart';
 import '../widgets/expense_comments_sheet.dart';
 import '../widgets/receipt_preview_dialog.dart';
+import '../widgets/recurring_rules_sheet.dart';
 
 /// Screen listing all trip expenses with search, sort, and category/payer filters.
 class ExpenseListScreen extends ConsumerStatefulWidget {
@@ -31,7 +33,22 @@ class ExpenseListScreen extends ConsumerStatefulWidget {
 class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
   final TextEditingController _searchController = TextEditingController();
   bool _isSearching = false;
+  bool _syncedDueRecurring = false;
   ExpenseFilterCriteria _criteria = const ExpenseFilterCriteria();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _syncedDueRecurring) return;
+      _syncedDueRecurring = true;
+      if (widget.trip.recurringCount > 0) {
+        ref
+            .read(recurringExpenseRepositoryProvider)
+            .processDueOccurrences(widget.trip.id);
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -92,6 +109,7 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
   @override
   Widget build(BuildContext context) {
     final expensesAsync = ref.watch(tripExpensesProvider(widget.trip.id));
+    final detectedPayments = ref.watch(detectedPaymentsProvider);
     final theme = Theme.of(context);
     final travelersMap = {
       for (final t in widget.trip.travelers) t.id: t.name,
@@ -136,6 +154,17 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
               icon: const Icon(Icons.search),
               tooltip: 'Search expenses',
               onPressed: () => setState(() => _isSearching = true),
+            ),
+            IconButton(
+              key: const Key('open_recurring_sheet_btn'),
+              icon: Badge.count(
+                count: widget.trip.recurringCount,
+                isLabelVisible: widget.trip.recurringCount > 0,
+                child: const Icon(Icons.repeat_rounded),
+              ),
+              tooltip: 'Recurring daily expenses',
+              onPressed: () =>
+                  RecurringRulesSheet.show(context, trip: widget.trip),
             ),
             PopupMenuButton<ExpenseSortOption>(
               key: const Key('sort_expenses_menu_btn'),
@@ -282,6 +311,117 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
               ),
             ),
             const Divider(height: 1),
+
+            if (detectedPayments.isNotEmpty)
+              Container(
+                key: const Key('detected_payment_banner'),
+                margin: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.secondaryContainer.withValues(alpha: 0.7),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.payments_outlined,
+                      size: 20,
+                      color: theme.colorScheme.onSecondaryContainer,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${detectedPayments.first.appName} detected • ${Money.formatAmount(detectedPayments.first.amountPaise, currencyCode: detectedPayments.first.currencyCode)}',
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              fontWeight: FontWeight.bold,
+                              color: theme.colorScheme.onSecondaryContainer,
+                            ),
+                          ),
+                          Text(
+                            'Paid to ${detectedPayments.first.merchant} • Tap Log to add',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSecondaryContainer,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    TextButton(
+                      key: const Key('log_detected_payment_btn'),
+                      onPressed: () {
+                        final ev = detectedPayments.first;
+                        ref.read(detectedPaymentsProvider.notifier).dismiss(ev.id);
+                        final uri = Uri(
+                          path: '/trips/${widget.trip.id}/expenses/new',
+                          queryParameters: {
+                            'desc': ev.merchant,
+                            'amt': Money.paiseToDecimalString(ev.amountPaise),
+                            'cat': ev.suggestedCategory,
+                            'notes': 'Auto-detected from ${ev.appName}',
+                          },
+                        );
+                        context.push(uri.toString());
+                      },
+                      child: const Text('Log'),
+                    ),
+                    IconButton(
+                      key: const Key('dismiss_detected_payment_btn'),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.close, size: 18),
+                      onPressed: () => ref
+                          .read(detectedPaymentsProvider.notifier)
+                          .dismiss(detectedPayments.first.id),
+                    ),
+                  ],
+                ),
+              ),
+
+            if (widget.trip.recurringCount > 0)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: InkWell(
+                  key: const Key('manage_recurring_btn'),
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () =>
+                      RecurringRulesSheet.show(context, trip: widget.trip),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.primaryContainer.withValues(alpha: 0.4),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.repeat_rounded,
+                          size: 16,
+                          color: theme.colorScheme.primary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '${widget.trip.recurringCount} recurring daily rule(s) active • Tap to manage',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: theme.colorScheme.primary,
+                            ),
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right, size: 18),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
 
             // Expenses List
             Expanded(
