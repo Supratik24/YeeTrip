@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="default_web_client_id" translatable="false">673277644230-g3s08484hsr8r8i87q2986tej1216l90.apps.googleusercontent.com</string>
+    <string name="widget_description">Track your active YeeTrip budget burn bar and days left on your home screen.</string>
 </resources>
