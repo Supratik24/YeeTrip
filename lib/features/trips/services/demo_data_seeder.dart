@@ -1,6 +1,7 @@
 import '../../../core/constants/categories.dart';
 import '../../../data/repositories/expense_repository.dart';
 import '../../../data/repositories/itinerary_repository.dart';
+import '../../../data/repositories/trip_place_repository.dart';
 import '../../../data/repositories/trip_repository.dart';
 import '../../expenses/domain/expense_model.dart';
 import '../../expenses/domain/split_calculator.dart';
@@ -36,6 +37,7 @@ class DemoDataSeeder {
     required TripRepository tripRepo,
     required ExpenseRepository expenseRepo,
     ItineraryRepository? itineraryRepo,
+    TripPlaceRepository? placeRepo,
   }) async {
     final now = DateTime.now();
 
@@ -185,6 +187,37 @@ class DemoDataSeeder {
         category: TripCategory.shopping.key,
         estimatedCostPaise: 200000,
         isCompleted: false,
+      );
+    }
+
+    // 5. Optional Offline Place Pins
+    if (placeRepo != null) {
+      await placeRepo.addPlace(
+        tripId: tripId,
+        name: 'Candolim Beach Villa',
+        latitude: 15.5180,
+        longitude: 73.7626,
+        category: 'Stay',
+        dayNumber: 1,
+        addressNote: 'Main villa stay base',
+      );
+      await placeRepo.addPlace(
+        tripId: tripId,
+        name: 'Curlies Anjuna Shack',
+        latitude: 15.5739,
+        longitude: 73.7407,
+        category: 'Food',
+        dayNumber: 1,
+        addressNote: 'Sunset seafood & beach tables',
+      );
+      await placeRepo.addPlace(
+        tripId: tripId,
+        name: 'Chapora Fort Viewpoint',
+        latitude: 15.6054,
+        longitude: 73.7366,
+        category: 'Viewpoint',
+        dayNumber: 3,
+        visited: false,
       );
     }
 
