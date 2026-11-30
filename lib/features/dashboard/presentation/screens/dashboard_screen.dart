@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/notifications/notification_providers.dart';
 import '../../../../core/notifications/notifications_sheet.dart';
+import '../../../../core/services/home_widget_service.dart';
 import '../../../../core/widgets/responsive_center.dart';
 import '../../../../data/providers.dart';
 import '../../../expenses/domain/expense_model.dart';
@@ -17,6 +18,7 @@ import '../widgets/cooked_meter.dart';
 import '../widgets/daily_spending_chart.dart';
 import '../widgets/metric_cards.dart';
 import '../widgets/planned_vs_actual_bars.dart';
+import '../widgets/spending_streak_card.dart';
 import '../widgets/spending_velocity_card.dart';
 import '../widgets/trip_share_card_sheet.dart';
 
@@ -83,6 +85,11 @@ class DashboardScreen extends ConsumerWidget {
               );
 
           final effectiveTrip = trip.copyWith(totalSpentPaise: totalSpent);
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            ref
+                .read(homeWidgetClientProvider)
+                .updateWidget(HomeWidgetSnapshot.fromTrip(effectiveTrip));
+          });
           final hasCover = effectiveTrip.coverPhotoPath != null &&
               effectiveTrip.coverPhotoPath!.isNotEmpty &&
               File(effectiveTrip.coverPhotoPath!).existsSync();
@@ -116,6 +123,10 @@ class DashboardScreen extends ConsumerWidget {
                   trip: effectiveTrip,
                   expenses: expenses,
                 ),
+                const SizedBox(height: 12),
+
+                // 1d. Offline Places & Map Pins card
+                _DashboardPlacesCard(trip: effectiveTrip),
                 const SizedBox(height: 16),
 
                 // 2. Cooked Meter
@@ -123,6 +134,13 @@ class DashboardScreen extends ConsumerWidget {
                   totalSpentPaise: totalSpent,
                   totalBudgetPaise: effectiveTrip.totalBudgetPaise,
                   currencyCode: effectiveTrip.currency,
+                ),
+                const SizedBox(height: 16),
+
+                // 2b. Spending Streak & Gamification
+                SpendingStreakCard(
+                  trip: effectiveTrip,
+                  expenses: expenses,
                 ),
                 const SizedBox(height: 16),
 
@@ -153,6 +171,67 @@ class DashboardScreen extends ConsumerWidget {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _DashboardPlacesCard extends StatelessWidget {
+  final TripWithDetails trip;
+
+  const _DashboardPlacesCard({required this.trip});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final count = trip.placeCount;
+
+    return Card(
+      key: const Key('dashboard_places_card'),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => context.push('/trips/${trip.id}/places'),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              CircleAvatar(
+                backgroundColor: theme.colorScheme.tertiaryContainer,
+                child: Icon(
+                  Icons.location_on_outlined,
+                  color: theme.colorScheme.onTertiaryContainer,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Places We Visited & Pins',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Text(
+                      count == 0
+                          ? 'Save offline map coordinates & Google Maps pins'
+                          : '$count pinned place${count == 1 ? "" : "s"} • Tap to open',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Icon(Icons.chevron_right),
+            ],
+          ),
+        ),
       ),
     );
   }
