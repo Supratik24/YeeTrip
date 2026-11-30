@@ -55,6 +55,7 @@ class _AddEditExpenseScreenState extends ConsumerState<AddEditExpenseScreen> {
   final _customTagController = TextEditingController();
   final _foreignAmountController = TextEditingController();
   final _exchangeRateController = TextEditingController();
+  final _recurringDaysController = TextEditingController(text: '3');
 
   static const List<String> _presetTags = [
     'lunch',
@@ -76,6 +77,10 @@ class _AddEditExpenseScreenState extends ConsumerState<AddEditExpenseScreen> {
   // Optional foreign currency conversion state
   bool _useForeignCurrency = false;
   String _foreignCurrencyCode = 'USD';
+
+  // Optional daily recurring schedule state (new expenses only)
+  bool _isRecurringDaily = false;
+  bool _generateAllRecurringNow = false;
 
   // Split state per traveler
   final Set<String> _equalIncludedTravelers = {};
@@ -149,6 +154,7 @@ class _AddEditExpenseScreenState extends ConsumerState<AddEditExpenseScreen> {
     _customTagController.dispose();
     _foreignAmountController.dispose();
     _exchangeRateController.dispose();
+    _recurringDaysController.dispose();
     for (final c in _exactControllers.values) {
       c.dispose();
     }
@@ -422,21 +428,42 @@ class _AddEditExpenseScreenState extends ConsumerState<AddEditExpenseScreen> {
       final expenseRepo = ref.read(expenseRepositoryProvider);
 
       if (widget.expenseId == null) {
-        await expenseRepo.addExpense(
-          tripId: widget.tripId,
-          description: _descriptionController.text.trim(),
-          amountPaise: amountPaise,
-          category: _selectedCategory,
-          paidBy: _paidByTravelerId!,
-          createdAt: _selectedDate,
-          splits: splits,
-          receiptImagePath: _receiptImagePath,
-          notes: notesText.isNotEmpty ? notesText : null,
-          tags: List<String>.from(_selectedTags),
-          originalCurrency: origCurr,
-          originalAmountPaise: origAmt,
-          exchangeRate: exRate,
-        );
+        if (_isRecurringDaily) {
+          final repeatDays =
+              (int.tryParse(_recurringDaysController.text.trim()) ?? 3)
+                  .clamp(2, 60);
+          await ref
+              .read(recurringExpenseRepositoryProvider)
+              .createRuleAndLogDue(
+                tripId: widget.tripId,
+                description: _descriptionController.text.trim(),
+                amountPaise: amountPaise,
+                category: _selectedCategory,
+                paidBy: _paidByTravelerId!,
+                splits: splits,
+                totalDays: repeatDays,
+                startDate: _selectedDate,
+                notes: notesText.isNotEmpty ? notesText : null,
+                tags: List<String>.from(_selectedTags),
+                generateAllUpfront: _generateAllRecurringNow,
+              );
+        } else {
+          await expenseRepo.addExpense(
+            tripId: widget.tripId,
+            description: _descriptionController.text.trim(),
+            amountPaise: amountPaise,
+            category: _selectedCategory,
+            paidBy: _paidByTravelerId!,
+            createdAt: _selectedDate,
+            splits: splits,
+            receiptImagePath: _receiptImagePath,
+            notes: notesText.isNotEmpty ? notesText : null,
+            tags: List<String>.from(_selectedTags),
+            originalCurrency: origCurr,
+            originalAmountPaise: origAmt,
+            exchangeRate: exRate,
+          );
+        }
 
         // Fire instant budget threshold alert if enabled and budget crosses 80% / 100%
         final prefs = ref.read(notificationPreferencesProvider);
@@ -1219,6 +1246,71 @@ class _AddEditExpenseScreenState extends ConsumerState<AddEditExpenseScreen> {
                     prefixIcon: Icon(Icons.notes_outlined, size: 20),
                   ),
                 ),
+
+                if (widget.expenseId == null) ...[
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: FilterChip(
+                      key: const Key('toggle_recurring_chip'),
+                      avatar: const Icon(Icons.repeat_rounded, size: 16),
+                      label: Text(
+                        _isRecurringDaily
+                            ? 'Repeats daily (${_recurringDaysController.text.trim().isEmpty ? "3" : _recurringDaysController.text.trim()} days)'
+                            : 'Repeat daily (Hotel / Multi-day)?',
+                      ),
+                      selected: _isRecurringDaily,
+                      onSelected: (v) => setState(() => _isRecurringDaily = v),
+                    ),
+                  ),
+                  if (_isRecurringDaily) ...[
+                    const SizedBox(height: 8),
+                    Material(
+                      key: const Key('recurring_options_box'),
+                      color: theme.colorScheme.surfaceContainerLow,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: BorderSide(
+                          color: theme.colorScheme.outlineVariant,
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          children: [
+                            TextFormField(
+                              key: const Key('recurring_days_field'),
+                              controller: _recurringDaysController,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'Number of days to repeat (N)',
+                                hintText: 'e.g. 4 nights',
+                                isDense: true,
+                              ),
+                              onChanged: (_) => setState(() {}),
+                            ),
+                            const SizedBox(height: 4),
+                            SwitchListTile.adaptive(
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text(
+                                'Pre-fill all N days upfront',
+                                style: TextStyle(fontSize: 13),
+                              ),
+                              subtitle: const Text(
+                                'Turn off to auto-log each day as your trip progresses',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                              value: _generateAllRecurringNow,
+                              onChanged: (v) => setState(
+                                () => _generateAllRecurringNow = v,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
 
                 if (existingExpense != null && existingExpense.id.isNotEmpty) ...[
                   const SizedBox(height: 16),
