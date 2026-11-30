@@ -2,8 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/expenses/domain/expense_comment_model.dart';
 import '../features/expenses/domain/expense_model.dart';
+import '../features/expenses/domain/recurring_expense_model.dart';
 import '../features/gallery/domain/trip_photo_model.dart';
 import '../features/itinerary/domain/itinerary_model.dart';
+import '../features/places/domain/trip_place_model.dart';
 import '../features/trips/domain/trip_model.dart';
 import '../features/trips/services/trip_backup_service.dart';
 import 'local/app_database.dart';
@@ -11,7 +13,9 @@ import 'local/connection/connection.dart';
 import 'repositories/expense_comment_repository.dart';
 import 'repositories/expense_repository.dart';
 import 'repositories/itinerary_repository.dart';
+import 'repositories/recurring_expense_repository.dart';
 import 'repositories/trip_photo_repository.dart';
+import 'repositories/trip_place_repository.dart';
 import 'repositories/trip_repository.dart';
 
 /// Database provider. Can be overridden in tests.
@@ -50,6 +54,19 @@ final expenseCommentRepositoryProvider =
 final tripPhotoRepositoryProvider = Provider<TripPhotoRepository>((ref) {
   final db = ref.watch(databaseProvider);
   return DriftTripPhotoRepository(db);
+});
+
+/// RecurringExpenseRepository provider.
+final recurringExpenseRepositoryProvider =
+    Provider<RecurringExpenseRepository>((ref) {
+  final db = ref.watch(databaseProvider);
+  return DriftRecurringExpenseRepository(db);
+});
+
+/// TripPlaceRepository provider.
+final tripPlaceRepositoryProvider = Provider<TripPlaceRepository>((ref) {
+  final db = ref.watch(databaseProvider);
+  return DriftTripPlaceRepository(db);
 });
 
 /// TripBackupService provider.
@@ -97,4 +114,18 @@ final tripPhotosProvider =
     StreamProvider.family<List<TripPhotoModel>, String>((ref, tripId) {
   final repo = ref.watch(tripPhotoRepositoryProvider);
   return repo.watchPhotos(tripId);
+});
+
+/// Stream of recurring expense rules for a specific trip.
+final tripRecurringExpensesProvider =
+    StreamProvider.family<List<RecurringExpenseModel>, String>((ref, tripId) {
+  final repo = ref.watch(recurringExpenseRepositoryProvider);
+  return repo.watchRules(tripId);
+});
+
+/// Stream of offline saved place pins for a specific trip.
+final tripPlacesProvider =
+    StreamProvider.family<List<TripPlaceModel>, String>((ref, tripId) {
+  final repo = ref.watch(tripPlaceRepositoryProvider);
+  return repo.watchPlaces(tripId);
 });
