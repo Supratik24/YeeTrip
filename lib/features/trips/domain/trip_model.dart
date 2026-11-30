@@ -70,11 +70,13 @@ class TripWithDetails {
   final DateTime? startDate;
   final DateTime? endDate;
 
-  // Itinerary & photo gallery progress summary for Dashboard & Notifications
+  // Itinerary, gallery, places & recurring progress summary for Dashboard & Notifications
   final int itineraryTotalCount;
   final int itineraryCompletedCount;
   final String? nextItineraryTitle;
   final int photoCount;
+  final int placeCount;
+  final int recurringCount;
 
   const TripWithDetails({
     required this.id,
@@ -95,6 +97,8 @@ class TripWithDetails {
     this.itineraryCompletedCount = 0,
     this.nextItineraryTitle,
     this.photoCount = 0,
+    this.placeCount = 0,
+    this.recurringCount = 0,
   });
 
   int get remainingBudgetPaise => totalBudgetPaise - totalSpentPaise;
@@ -125,6 +129,8 @@ class TripWithDetails {
     int? itineraryCompletedCount,
     String? nextItineraryTitle,
     int? photoCount,
+    int? placeCount,
+    int? recurringCount,
   }) {
     return TripWithDetails(
       id: id ?? this.id,
@@ -146,6 +152,8 @@ class TripWithDetails {
           itineraryCompletedCount ?? this.itineraryCompletedCount,
       nextItineraryTitle: nextItineraryTitle ?? this.nextItineraryTitle,
       photoCount: photoCount ?? this.photoCount,
+      placeCount: placeCount ?? this.placeCount,
+      recurringCount: recurringCount ?? this.recurringCount,
     );
   }
 }
