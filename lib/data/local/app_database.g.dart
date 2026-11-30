@@ -4431,6 +4431,1432 @@ class TripPhotosCompanion extends UpdateCompanion<TripPhoto> {
   }
 }
 
+class $RecurringExpensesTable extends RecurringExpenses
+    with TableInfo<$RecurringExpensesTable, RecurringExpense> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $RecurringExpensesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _tripIdMeta = const VerificationMeta('tripId');
+  @override
+  late final GeneratedColumn<String> tripId = GeneratedColumn<String>(
+    'trip_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES trips (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _descriptionMeta = const VerificationMeta(
+    'description',
+  );
+  @override
+  late final GeneratedColumn<String> description = GeneratedColumn<String>(
+    'description',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _amountPaiseMeta = const VerificationMeta(
+    'amountPaise',
+  );
+  @override
+  late final GeneratedColumn<int> amountPaise = GeneratedColumn<int>(
+    'amount_paise',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _categoryMeta = const VerificationMeta(
+    'category',
+  );
+  @override
+  late final GeneratedColumn<String> category = GeneratedColumn<String>(
+    'category',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _paidByMeta = const VerificationMeta('paidBy');
+  @override
+  late final GeneratedColumn<String> paidBy = GeneratedColumn<String>(
+    'paid_by',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES travelers (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _splitsJsonMeta = const VerificationMeta(
+    'splitsJson',
+  );
+  @override
+  late final GeneratedColumn<String> splitsJson = GeneratedColumn<String>(
+    'splits_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _totalDaysMeta = const VerificationMeta(
+    'totalDays',
+  );
+  @override
+  late final GeneratedColumn<int> totalDays = GeneratedColumn<int>(
+    'total_days',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _generatedDaysCountMeta =
+      const VerificationMeta('generatedDaysCount');
+  @override
+  late final GeneratedColumn<int> generatedDaysCount = GeneratedColumn<int>(
+    'generated_days_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _startDateMeta = const VerificationMeta(
+    'startDate',
+  );
+  @override
+  late final GeneratedColumn<DateTime> startDate = GeneratedColumn<DateTime>(
+    'start_date',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _notesMeta = const VerificationMeta('notes');
+  @override
+  late final GeneratedColumn<String> notes = GeneratedColumn<String>(
+    'notes',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _tagsJsonMeta = const VerificationMeta(
+    'tagsJson',
+  );
+  @override
+  late final GeneratedColumn<String> tagsJson = GeneratedColumn<String>(
+    'tags_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _isActiveMeta = const VerificationMeta(
+    'isActive',
+  );
+  @override
+  late final GeneratedColumn<bool> isActive = GeneratedColumn<bool>(
+    'is_active',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_active" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    tripId,
+    description,
+    amountPaise,
+    category,
+    paidBy,
+    splitsJson,
+    totalDays,
+    generatedDaysCount,
+    startDate,
+    notes,
+    tagsJson,
+    isActive,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'recurring_expenses';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<RecurringExpense> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('trip_id')) {
+      context.handle(
+        _tripIdMeta,
+        tripId.isAcceptableOrUnknown(data['trip_id']!, _tripIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_tripIdMeta);
+    }
+    if (data.containsKey('description')) {
+      context.handle(
+        _descriptionMeta,
+        description.isAcceptableOrUnknown(
+          data['description']!,
+          _descriptionMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_descriptionMeta);
+    }
+    if (data.containsKey('amount_paise')) {
+      context.handle(
+        _amountPaiseMeta,
+        amountPaise.isAcceptableOrUnknown(
+          data['amount_paise']!,
+          _amountPaiseMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_amountPaiseMeta);
+    }
+    if (data.containsKey('category')) {
+      context.handle(
+        _categoryMeta,
+        category.isAcceptableOrUnknown(data['category']!, _categoryMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_categoryMeta);
+    }
+    if (data.containsKey('paid_by')) {
+      context.handle(
+        _paidByMeta,
+        paidBy.isAcceptableOrUnknown(data['paid_by']!, _paidByMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_paidByMeta);
+    }
+    if (data.containsKey('splits_json')) {
+      context.handle(
+        _splitsJsonMeta,
+        splitsJson.isAcceptableOrUnknown(data['splits_json']!, _splitsJsonMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_splitsJsonMeta);
+    }
+    if (data.containsKey('total_days')) {
+      context.handle(
+        _totalDaysMeta,
+        totalDays.isAcceptableOrUnknown(data['total_days']!, _totalDaysMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_totalDaysMeta);
+    }
+    if (data.containsKey('generated_days_count')) {
+      context.handle(
+        _generatedDaysCountMeta,
+        generatedDaysCount.isAcceptableOrUnknown(
+          data['generated_days_count']!,
+          _generatedDaysCountMeta,
+        ),
+      );
+    }
+    if (data.containsKey('start_date')) {
+      context.handle(
+        _startDateMeta,
+        startDate.isAcceptableOrUnknown(data['start_date']!, _startDateMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_startDateMeta);
+    }
+    if (data.containsKey('notes')) {
+      context.handle(
+        _notesMeta,
+        notes.isAcceptableOrUnknown(data['notes']!, _notesMeta),
+      );
+    }
+    if (data.containsKey('tags_json')) {
+      context.handle(
+        _tagsJsonMeta,
+        tagsJson.isAcceptableOrUnknown(data['tags_json']!, _tagsJsonMeta),
+      );
+    }
+    if (data.containsKey('is_active')) {
+      context.handle(
+        _isActiveMeta,
+        isActive.isAcceptableOrUnknown(data['is_active']!, _isActiveMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  RecurringExpense map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return RecurringExpense(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      tripId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}trip_id'],
+      )!,
+      description: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}description'],
+      )!,
+      amountPaise: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}amount_paise'],
+      )!,
+      category: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}category'],
+      )!,
+      paidBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}paid_by'],
+      )!,
+      splitsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}splits_json'],
+      )!,
+      totalDays: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}total_days'],
+      )!,
+      generatedDaysCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}generated_days_count'],
+      )!,
+      startDate: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}start_date'],
+      )!,
+      notes: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}notes'],
+      ),
+      tagsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tags_json'],
+      )!,
+      isActive: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_active'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $RecurringExpensesTable createAlias(String alias) {
+    return $RecurringExpensesTable(attachedDatabase, alias);
+  }
+}
+
+class RecurringExpense extends DataClass
+    implements Insertable<RecurringExpense> {
+  final String id;
+  final String tripId;
+  final String description;
+  final int amountPaise;
+  final String category;
+  final String paidBy;
+  final String splitsJson;
+  final int totalDays;
+  final int generatedDaysCount;
+  final DateTime startDate;
+  final String? notes;
+  final String tagsJson;
+  final bool isActive;
+  final DateTime createdAt;
+  const RecurringExpense({
+    required this.id,
+    required this.tripId,
+    required this.description,
+    required this.amountPaise,
+    required this.category,
+    required this.paidBy,
+    required this.splitsJson,
+    required this.totalDays,
+    required this.generatedDaysCount,
+    required this.startDate,
+    this.notes,
+    required this.tagsJson,
+    required this.isActive,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['trip_id'] = Variable<String>(tripId);
+    map['description'] = Variable<String>(description);
+    map['amount_paise'] = Variable<int>(amountPaise);
+    map['category'] = Variable<String>(category);
+    map['paid_by'] = Variable<String>(paidBy);
+    map['splits_json'] = Variable<String>(splitsJson);
+    map['total_days'] = Variable<int>(totalDays);
+    map['generated_days_count'] = Variable<int>(generatedDaysCount);
+    map['start_date'] = Variable<DateTime>(startDate);
+    if (!nullToAbsent || notes != null) {
+      map['notes'] = Variable<String>(notes);
+    }
+    map['tags_json'] = Variable<String>(tagsJson);
+    map['is_active'] = Variable<bool>(isActive);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  RecurringExpensesCompanion toCompanion(bool nullToAbsent) {
+    return RecurringExpensesCompanion(
+      id: Value(id),
+      tripId: Value(tripId),
+      description: Value(description),
+      amountPaise: Value(amountPaise),
+      category: Value(category),
+      paidBy: Value(paidBy),
+      splitsJson: Value(splitsJson),
+      totalDays: Value(totalDays),
+      generatedDaysCount: Value(generatedDaysCount),
+      startDate: Value(startDate),
+      notes: notes == null && nullToAbsent
+          ? const Value.absent()
+          : Value(notes),
+      tagsJson: Value(tagsJson),
+      isActive: Value(isActive),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory RecurringExpense.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return RecurringExpense(
+      id: serializer.fromJson<String>(json['id']),
+      tripId: serializer.fromJson<String>(json['tripId']),
+      description: serializer.fromJson<String>(json['description']),
+      amountPaise: serializer.fromJson<int>(json['amountPaise']),
+      category: serializer.fromJson<String>(json['category']),
+      paidBy: serializer.fromJson<String>(json['paidBy']),
+      splitsJson: serializer.fromJson<String>(json['splitsJson']),
+      totalDays: serializer.fromJson<int>(json['totalDays']),
+      generatedDaysCount: serializer.fromJson<int>(json['generatedDaysCount']),
+      startDate: serializer.fromJson<DateTime>(json['startDate']),
+      notes: serializer.fromJson<String?>(json['notes']),
+      tagsJson: serializer.fromJson<String>(json['tagsJson']),
+      isActive: serializer.fromJson<bool>(json['isActive']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'tripId': serializer.toJson<String>(tripId),
+      'description': serializer.toJson<String>(description),
+      'amountPaise': serializer.toJson<int>(amountPaise),
+      'category': serializer.toJson<String>(category),
+      'paidBy': serializer.toJson<String>(paidBy),
+      'splitsJson': serializer.toJson<String>(splitsJson),
+      'totalDays': serializer.toJson<int>(totalDays),
+      'generatedDaysCount': serializer.toJson<int>(generatedDaysCount),
+      'startDate': serializer.toJson<DateTime>(startDate),
+      'notes': serializer.toJson<String?>(notes),
+      'tagsJson': serializer.toJson<String>(tagsJson),
+      'isActive': serializer.toJson<bool>(isActive),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  RecurringExpense copyWith({
+    String? id,
+    String? tripId,
+    String? description,
+    int? amountPaise,
+    String? category,
+    String? paidBy,
+    String? splitsJson,
+    int? totalDays,
+    int? generatedDaysCount,
+    DateTime? startDate,
+    Value<String?> notes = const Value.absent(),
+    String? tagsJson,
+    bool? isActive,
+    DateTime? createdAt,
+  }) => RecurringExpense(
+    id: id ?? this.id,
+    tripId: tripId ?? this.tripId,
+    description: description ?? this.description,
+    amountPaise: amountPaise ?? this.amountPaise,
+    category: category ?? this.category,
+    paidBy: paidBy ?? this.paidBy,
+    splitsJson: splitsJson ?? this.splitsJson,
+    totalDays: totalDays ?? this.totalDays,
+    generatedDaysCount: generatedDaysCount ?? this.generatedDaysCount,
+    startDate: startDate ?? this.startDate,
+    notes: notes.present ? notes.value : this.notes,
+    tagsJson: tagsJson ?? this.tagsJson,
+    isActive: isActive ?? this.isActive,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  RecurringExpense copyWithCompanion(RecurringExpensesCompanion data) {
+    return RecurringExpense(
+      id: data.id.present ? data.id.value : this.id,
+      tripId: data.tripId.present ? data.tripId.value : this.tripId,
+      description: data.description.present
+          ? data.description.value
+          : this.description,
+      amountPaise: data.amountPaise.present
+          ? data.amountPaise.value
+          : this.amountPaise,
+      category: data.category.present ? data.category.value : this.category,
+      paidBy: data.paidBy.present ? data.paidBy.value : this.paidBy,
+      splitsJson: data.splitsJson.present
+          ? data.splitsJson.value
+          : this.splitsJson,
+      totalDays: data.totalDays.present ? data.totalDays.value : this.totalDays,
+      generatedDaysCount: data.generatedDaysCount.present
+          ? data.generatedDaysCount.value
+          : this.generatedDaysCount,
+      startDate: data.startDate.present ? data.startDate.value : this.startDate,
+      notes: data.notes.present ? data.notes.value : this.notes,
+      tagsJson: data.tagsJson.present ? data.tagsJson.value : this.tagsJson,
+      isActive: data.isActive.present ? data.isActive.value : this.isActive,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RecurringExpense(')
+          ..write('id: $id, ')
+          ..write('tripId: $tripId, ')
+          ..write('description: $description, ')
+          ..write('amountPaise: $amountPaise, ')
+          ..write('category: $category, ')
+          ..write('paidBy: $paidBy, ')
+          ..write('splitsJson: $splitsJson, ')
+          ..write('totalDays: $totalDays, ')
+          ..write('generatedDaysCount: $generatedDaysCount, ')
+          ..write('startDate: $startDate, ')
+          ..write('notes: $notes, ')
+          ..write('tagsJson: $tagsJson, ')
+          ..write('isActive: $isActive, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    tripId,
+    description,
+    amountPaise,
+    category,
+    paidBy,
+    splitsJson,
+    totalDays,
+    generatedDaysCount,
+    startDate,
+    notes,
+    tagsJson,
+    isActive,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is RecurringExpense &&
+          other.id == this.id &&
+          other.tripId == this.tripId &&
+          other.description == this.description &&
+          other.amountPaise == this.amountPaise &&
+          other.category == this.category &&
+          other.paidBy == this.paidBy &&
+          other.splitsJson == this.splitsJson &&
+          other.totalDays == this.totalDays &&
+          other.generatedDaysCount == this.generatedDaysCount &&
+          other.startDate == this.startDate &&
+          other.notes == this.notes &&
+          other.tagsJson == this.tagsJson &&
+          other.isActive == this.isActive &&
+          other.createdAt == this.createdAt);
+}
+
+class RecurringExpensesCompanion extends UpdateCompanion<RecurringExpense> {
+  final Value<String> id;
+  final Value<String> tripId;
+  final Value<String> description;
+  final Value<int> amountPaise;
+  final Value<String> category;
+  final Value<String> paidBy;
+  final Value<String> splitsJson;
+  final Value<int> totalDays;
+  final Value<int> generatedDaysCount;
+  final Value<DateTime> startDate;
+  final Value<String?> notes;
+  final Value<String> tagsJson;
+  final Value<bool> isActive;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const RecurringExpensesCompanion({
+    this.id = const Value.absent(),
+    this.tripId = const Value.absent(),
+    this.description = const Value.absent(),
+    this.amountPaise = const Value.absent(),
+    this.category = const Value.absent(),
+    this.paidBy = const Value.absent(),
+    this.splitsJson = const Value.absent(),
+    this.totalDays = const Value.absent(),
+    this.generatedDaysCount = const Value.absent(),
+    this.startDate = const Value.absent(),
+    this.notes = const Value.absent(),
+    this.tagsJson = const Value.absent(),
+    this.isActive = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  RecurringExpensesCompanion.insert({
+    required String id,
+    required String tripId,
+    required String description,
+    required int amountPaise,
+    required String category,
+    required String paidBy,
+    required String splitsJson,
+    required int totalDays,
+    this.generatedDaysCount = const Value.absent(),
+    required DateTime startDate,
+    this.notes = const Value.absent(),
+    this.tagsJson = const Value.absent(),
+    this.isActive = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       tripId = Value(tripId),
+       description = Value(description),
+       amountPaise = Value(amountPaise),
+       category = Value(category),
+       paidBy = Value(paidBy),
+       splitsJson = Value(splitsJson),
+       totalDays = Value(totalDays),
+       startDate = Value(startDate),
+       createdAt = Value(createdAt);
+  static Insertable<RecurringExpense> custom({
+    Expression<String>? id,
+    Expression<String>? tripId,
+    Expression<String>? description,
+    Expression<int>? amountPaise,
+    Expression<String>? category,
+    Expression<String>? paidBy,
+    Expression<String>? splitsJson,
+    Expression<int>? totalDays,
+    Expression<int>? generatedDaysCount,
+    Expression<DateTime>? startDate,
+    Expression<String>? notes,
+    Expression<String>? tagsJson,
+    Expression<bool>? isActive,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (tripId != null) 'trip_id': tripId,
+      if (description != null) 'description': description,
+      if (amountPaise != null) 'amount_paise': amountPaise,
+      if (category != null) 'category': category,
+      if (paidBy != null) 'paid_by': paidBy,
+      if (splitsJson != null) 'splits_json': splitsJson,
+      if (totalDays != null) 'total_days': totalDays,
+      if (generatedDaysCount != null)
+        'generated_days_count': generatedDaysCount,
+      if (startDate != null) 'start_date': startDate,
+      if (notes != null) 'notes': notes,
+      if (tagsJson != null) 'tags_json': tagsJson,
+      if (isActive != null) 'is_active': isActive,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  RecurringExpensesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? tripId,
+    Value<String>? description,
+    Value<int>? amountPaise,
+    Value<String>? category,
+    Value<String>? paidBy,
+    Value<String>? splitsJson,
+    Value<int>? totalDays,
+    Value<int>? generatedDaysCount,
+    Value<DateTime>? startDate,
+    Value<String?>? notes,
+    Value<String>? tagsJson,
+    Value<bool>? isActive,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return RecurringExpensesCompanion(
+      id: id ?? this.id,
+      tripId: tripId ?? this.tripId,
+      description: description ?? this.description,
+      amountPaise: amountPaise ?? this.amountPaise,
+      category: category ?? this.category,
+      paidBy: paidBy ?? this.paidBy,
+      splitsJson: splitsJson ?? this.splitsJson,
+      totalDays: totalDays ?? this.totalDays,
+      generatedDaysCount: generatedDaysCount ?? this.generatedDaysCount,
+      startDate: startDate ?? this.startDate,
+      notes: notes ?? this.notes,
+      tagsJson: tagsJson ?? this.tagsJson,
+      isActive: isActive ?? this.isActive,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (tripId.present) {
+      map['trip_id'] = Variable<String>(tripId.value);
+    }
+    if (description.present) {
+      map['description'] = Variable<String>(description.value);
+    }
+    if (amountPaise.present) {
+      map['amount_paise'] = Variable<int>(amountPaise.value);
+    }
+    if (category.present) {
+      map['category'] = Variable<String>(category.value);
+    }
+    if (paidBy.present) {
+      map['paid_by'] = Variable<String>(paidBy.value);
+    }
+    if (splitsJson.present) {
+      map['splits_json'] = Variable<String>(splitsJson.value);
+    }
+    if (totalDays.present) {
+      map['total_days'] = Variable<int>(totalDays.value);
+    }
+    if (generatedDaysCount.present) {
+      map['generated_days_count'] = Variable<int>(generatedDaysCount.value);
+    }
+    if (startDate.present) {
+      map['start_date'] = Variable<DateTime>(startDate.value);
+    }
+    if (notes.present) {
+      map['notes'] = Variable<String>(notes.value);
+    }
+    if (tagsJson.present) {
+      map['tags_json'] = Variable<String>(tagsJson.value);
+    }
+    if (isActive.present) {
+      map['is_active'] = Variable<bool>(isActive.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RecurringExpensesCompanion(')
+          ..write('id: $id, ')
+          ..write('tripId: $tripId, ')
+          ..write('description: $description, ')
+          ..write('amountPaise: $amountPaise, ')
+          ..write('category: $category, ')
+          ..write('paidBy: $paidBy, ')
+          ..write('splitsJson: $splitsJson, ')
+          ..write('totalDays: $totalDays, ')
+          ..write('generatedDaysCount: $generatedDaysCount, ')
+          ..write('startDate: $startDate, ')
+          ..write('notes: $notes, ')
+          ..write('tagsJson: $tagsJson, ')
+          ..write('isActive: $isActive, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $TripPlacesTable extends TripPlaces
+    with TableInfo<$TripPlacesTable, TripPlace> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $TripPlacesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _tripIdMeta = const VerificationMeta('tripId');
+  @override
+  late final GeneratedColumn<String> tripId = GeneratedColumn<String>(
+    'trip_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES trips (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _categoryMeta = const VerificationMeta(
+    'category',
+  );
+  @override
+  late final GeneratedColumn<String> category = GeneratedColumn<String>(
+    'category',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('Spot'),
+  );
+  static const VerificationMeta _latitudeMeta = const VerificationMeta(
+    'latitude',
+  );
+  @override
+  late final GeneratedColumn<double> latitude = GeneratedColumn<double>(
+    'latitude',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _longitudeMeta = const VerificationMeta(
+    'longitude',
+  );
+  @override
+  late final GeneratedColumn<double> longitude = GeneratedColumn<double>(
+    'longitude',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _addressNoteMeta = const VerificationMeta(
+    'addressNote',
+  );
+  @override
+  late final GeneratedColumn<String> addressNote = GeneratedColumn<String>(
+    'address_note',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _dayNumberMeta = const VerificationMeta(
+    'dayNumber',
+  );
+  @override
+  late final GeneratedColumn<int> dayNumber = GeneratedColumn<int>(
+    'day_number',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(1),
+  );
+  static const VerificationMeta _visitedMeta = const VerificationMeta(
+    'visited',
+  );
+  @override
+  late final GeneratedColumn<bool> visited = GeneratedColumn<bool>(
+    'visited',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("visited" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    tripId,
+    name,
+    category,
+    latitude,
+    longitude,
+    addressNote,
+    dayNumber,
+    visited,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'trip_places';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<TripPlace> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('trip_id')) {
+      context.handle(
+        _tripIdMeta,
+        tripId.isAcceptableOrUnknown(data['trip_id']!, _tripIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_tripIdMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('category')) {
+      context.handle(
+        _categoryMeta,
+        category.isAcceptableOrUnknown(data['category']!, _categoryMeta),
+      );
+    }
+    if (data.containsKey('latitude')) {
+      context.handle(
+        _latitudeMeta,
+        latitude.isAcceptableOrUnknown(data['latitude']!, _latitudeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_latitudeMeta);
+    }
+    if (data.containsKey('longitude')) {
+      context.handle(
+        _longitudeMeta,
+        longitude.isAcceptableOrUnknown(data['longitude']!, _longitudeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_longitudeMeta);
+    }
+    if (data.containsKey('address_note')) {
+      context.handle(
+        _addressNoteMeta,
+        addressNote.isAcceptableOrUnknown(
+          data['address_note']!,
+          _addressNoteMeta,
+        ),
+      );
+    }
+    if (data.containsKey('day_number')) {
+      context.handle(
+        _dayNumberMeta,
+        dayNumber.isAcceptableOrUnknown(data['day_number']!, _dayNumberMeta),
+      );
+    }
+    if (data.containsKey('visited')) {
+      context.handle(
+        _visitedMeta,
+        visited.isAcceptableOrUnknown(data['visited']!, _visitedMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  TripPlace map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return TripPlace(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      tripId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}trip_id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      category: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}category'],
+      )!,
+      latitude: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}latitude'],
+      )!,
+      longitude: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}longitude'],
+      )!,
+      addressNote: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}address_note'],
+      ),
+      dayNumber: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}day_number'],
+      )!,
+      visited: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}visited'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $TripPlacesTable createAlias(String alias) {
+    return $TripPlacesTable(attachedDatabase, alias);
+  }
+}
+
+class TripPlace extends DataClass implements Insertable<TripPlace> {
+  final String id;
+  final String tripId;
+  final String name;
+  final String category;
+  final double latitude;
+  final double longitude;
+  final String? addressNote;
+  final int dayNumber;
+  final bool visited;
+  final DateTime createdAt;
+  const TripPlace({
+    required this.id,
+    required this.tripId,
+    required this.name,
+    required this.category,
+    required this.latitude,
+    required this.longitude,
+    this.addressNote,
+    required this.dayNumber,
+    required this.visited,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['trip_id'] = Variable<String>(tripId);
+    map['name'] = Variable<String>(name);
+    map['category'] = Variable<String>(category);
+    map['latitude'] = Variable<double>(latitude);
+    map['longitude'] = Variable<double>(longitude);
+    if (!nullToAbsent || addressNote != null) {
+      map['address_note'] = Variable<String>(addressNote);
+    }
+    map['day_number'] = Variable<int>(dayNumber);
+    map['visited'] = Variable<bool>(visited);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  TripPlacesCompanion toCompanion(bool nullToAbsent) {
+    return TripPlacesCompanion(
+      id: Value(id),
+      tripId: Value(tripId),
+      name: Value(name),
+      category: Value(category),
+      latitude: Value(latitude),
+      longitude: Value(longitude),
+      addressNote: addressNote == null && nullToAbsent
+          ? const Value.absent()
+          : Value(addressNote),
+      dayNumber: Value(dayNumber),
+      visited: Value(visited),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory TripPlace.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return TripPlace(
+      id: serializer.fromJson<String>(json['id']),
+      tripId: serializer.fromJson<String>(json['tripId']),
+      name: serializer.fromJson<String>(json['name']),
+      category: serializer.fromJson<String>(json['category']),
+      latitude: serializer.fromJson<double>(json['latitude']),
+      longitude: serializer.fromJson<double>(json['longitude']),
+      addressNote: serializer.fromJson<String?>(json['addressNote']),
+      dayNumber: serializer.fromJson<int>(json['dayNumber']),
+      visited: serializer.fromJson<bool>(json['visited']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'tripId': serializer.toJson<String>(tripId),
+      'name': serializer.toJson<String>(name),
+      'category': serializer.toJson<String>(category),
+      'latitude': serializer.toJson<double>(latitude),
+      'longitude': serializer.toJson<double>(longitude),
+      'addressNote': serializer.toJson<String?>(addressNote),
+      'dayNumber': serializer.toJson<int>(dayNumber),
+      'visited': serializer.toJson<bool>(visited),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  TripPlace copyWith({
+    String? id,
+    String? tripId,
+    String? name,
+    String? category,
+    double? latitude,
+    double? longitude,
+    Value<String?> addressNote = const Value.absent(),
+    int? dayNumber,
+    bool? visited,
+    DateTime? createdAt,
+  }) => TripPlace(
+    id: id ?? this.id,
+    tripId: tripId ?? this.tripId,
+    name: name ?? this.name,
+    category: category ?? this.category,
+    latitude: latitude ?? this.latitude,
+    longitude: longitude ?? this.longitude,
+    addressNote: addressNote.present ? addressNote.value : this.addressNote,
+    dayNumber: dayNumber ?? this.dayNumber,
+    visited: visited ?? this.visited,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  TripPlace copyWithCompanion(TripPlacesCompanion data) {
+    return TripPlace(
+      id: data.id.present ? data.id.value : this.id,
+      tripId: data.tripId.present ? data.tripId.value : this.tripId,
+      name: data.name.present ? data.name.value : this.name,
+      category: data.category.present ? data.category.value : this.category,
+      latitude: data.latitude.present ? data.latitude.value : this.latitude,
+      longitude: data.longitude.present ? data.longitude.value : this.longitude,
+      addressNote: data.addressNote.present
+          ? data.addressNote.value
+          : this.addressNote,
+      dayNumber: data.dayNumber.present ? data.dayNumber.value : this.dayNumber,
+      visited: data.visited.present ? data.visited.value : this.visited,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TripPlace(')
+          ..write('id: $id, ')
+          ..write('tripId: $tripId, ')
+          ..write('name: $name, ')
+          ..write('category: $category, ')
+          ..write('latitude: $latitude, ')
+          ..write('longitude: $longitude, ')
+          ..write('addressNote: $addressNote, ')
+          ..write('dayNumber: $dayNumber, ')
+          ..write('visited: $visited, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    tripId,
+    name,
+    category,
+    latitude,
+    longitude,
+    addressNote,
+    dayNumber,
+    visited,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is TripPlace &&
+          other.id == this.id &&
+          other.tripId == this.tripId &&
+          other.name == this.name &&
+          other.category == this.category &&
+          other.latitude == this.latitude &&
+          other.longitude == this.longitude &&
+          other.addressNote == this.addressNote &&
+          other.dayNumber == this.dayNumber &&
+          other.visited == this.visited &&
+          other.createdAt == this.createdAt);
+}
+
+class TripPlacesCompanion extends UpdateCompanion<TripPlace> {
+  final Value<String> id;
+  final Value<String> tripId;
+  final Value<String> name;
+  final Value<String> category;
+  final Value<double> latitude;
+  final Value<double> longitude;
+  final Value<String?> addressNote;
+  final Value<int> dayNumber;
+  final Value<bool> visited;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const TripPlacesCompanion({
+    this.id = const Value.absent(),
+    this.tripId = const Value.absent(),
+    this.name = const Value.absent(),
+    this.category = const Value.absent(),
+    this.latitude = const Value.absent(),
+    this.longitude = const Value.absent(),
+    this.addressNote = const Value.absent(),
+    this.dayNumber = const Value.absent(),
+    this.visited = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  TripPlacesCompanion.insert({
+    required String id,
+    required String tripId,
+    required String name,
+    this.category = const Value.absent(),
+    required double latitude,
+    required double longitude,
+    this.addressNote = const Value.absent(),
+    this.dayNumber = const Value.absent(),
+    this.visited = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       tripId = Value(tripId),
+       name = Value(name),
+       latitude = Value(latitude),
+       longitude = Value(longitude),
+       createdAt = Value(createdAt);
+  static Insertable<TripPlace> custom({
+    Expression<String>? id,
+    Expression<String>? tripId,
+    Expression<String>? name,
+    Expression<String>? category,
+    Expression<double>? latitude,
+    Expression<double>? longitude,
+    Expression<String>? addressNote,
+    Expression<int>? dayNumber,
+    Expression<bool>? visited,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (tripId != null) 'trip_id': tripId,
+      if (name != null) 'name': name,
+      if (category != null) 'category': category,
+      if (latitude != null) 'latitude': latitude,
+      if (longitude != null) 'longitude': longitude,
+      if (addressNote != null) 'address_note': addressNote,
+      if (dayNumber != null) 'day_number': dayNumber,
+      if (visited != null) 'visited': visited,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  TripPlacesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? tripId,
+    Value<String>? name,
+    Value<String>? category,
+    Value<double>? latitude,
+    Value<double>? longitude,
+    Value<String?>? addressNote,
+    Value<int>? dayNumber,
+    Value<bool>? visited,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return TripPlacesCompanion(
+      id: id ?? this.id,
+      tripId: tripId ?? this.tripId,
+      name: name ?? this.name,
+      category: category ?? this.category,
+      latitude: latitude ?? this.latitude,
+      longitude: longitude ?? this.longitude,
+      addressNote: addressNote ?? this.addressNote,
+      dayNumber: dayNumber ?? this.dayNumber,
+      visited: visited ?? this.visited,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (tripId.present) {
+      map['trip_id'] = Variable<String>(tripId.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (category.present) {
+      map['category'] = Variable<String>(category.value);
+    }
+    if (latitude.present) {
+      map['latitude'] = Variable<double>(latitude.value);
+    }
+    if (longitude.present) {
+      map['longitude'] = Variable<double>(longitude.value);
+    }
+    if (addressNote.present) {
+      map['address_note'] = Variable<String>(addressNote.value);
+    }
+    if (dayNumber.present) {
+      map['day_number'] = Variable<int>(dayNumber.value);
+    }
+    if (visited.present) {
+      map['visited'] = Variable<bool>(visited.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TripPlacesCompanion(')
+          ..write('id: $id, ')
+          ..write('tripId: $tripId, ')
+          ..write('name: $name, ')
+          ..write('category: $category, ')
+          ..write('latitude: $latitude, ')
+          ..write('longitude: $longitude, ')
+          ..write('addressNote: $addressNote, ')
+          ..write('dayNumber: $dayNumber, ')
+          ..write('visited: $visited, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -4445,6 +5871,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     this,
   );
   late final $TripPhotosTable tripPhotos = $TripPhotosTable(this);
+  late final $RecurringExpensesTable recurringExpenses =
+      $RecurringExpensesTable(this);
+  late final $TripPlacesTable tripPlaces = $TripPlacesTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -4458,6 +5887,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     itineraryItems,
     expenseComments,
     tripPhotos,
+    recurringExpenses,
+    tripPlaces,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -4530,6 +5961,27 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('trip_photos', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'trips',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('recurring_expenses', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'travelers',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('recurring_expenses', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'trips',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('trip_places', kind: UpdateKind.delete)],
     ),
   ]);
 }
@@ -4679,6 +6131,45 @@ final class $$TripsTableReferences
     ).filter((f) => f.tripId.id.sqlEquals($_itemColumn<String>('id')!));
 
     final cache = $_typedResult.readTableOrNull(_tripPhotosRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$RecurringExpensesTable, List<RecurringExpense>>
+  _recurringExpensesRefsTable(_$AppDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.recurringExpenses,
+        aliasName: 'trips__id__recurring_expenses__trip_id',
+      );
+
+  $$RecurringExpensesTableProcessedTableManager get recurringExpensesRefs {
+    final manager = $$RecurringExpensesTableTableManager(
+      $_db,
+      $_db.recurringExpenses,
+    ).filter((f) => f.tripId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _recurringExpensesRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$TripPlacesTable, List<TripPlace>>
+  _tripPlacesRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.tripPlaces,
+    aliasName: 'trips__id__trip_places__trip_id',
+  );
+
+  $$TripPlacesTableProcessedTableManager get tripPlacesRefs {
+    final manager = $$TripPlacesTableTableManager(
+      $_db,
+      $_db.tripPlaces,
+    ).filter((f) => f.tripId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_tripPlacesRefsTable($_db));
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: cache),
     );
@@ -4889,6 +6380,56 @@ class $$TripsTableFilterComposer extends Composer<_$AppDatabase, $TripsTable> {
           }) => $$TripPhotosTableFilterComposer(
             $db: $db,
             $table: $db.tripPhotos,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> recurringExpensesRefs(
+    Expression<bool> Function($$RecurringExpensesTableFilterComposer f) f,
+  ) {
+    final $$RecurringExpensesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.recurringExpenses,
+      getReferencedColumn: (t) => t.tripId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$RecurringExpensesTableFilterComposer(
+            $db: $db,
+            $table: $db.recurringExpenses,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> tripPlacesRefs(
+    Expression<bool> Function($$TripPlacesTableFilterComposer f) f,
+  ) {
+    final $$TripPlacesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.tripPlaces,
+      getReferencedColumn: (t) => t.tripId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TripPlacesTableFilterComposer(
+            $db: $db,
+            $table: $db.tripPlaces,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -5162,6 +6703,57 @@ class $$TripsTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> recurringExpensesRefs<T extends Object>(
+    Expression<T> Function($$RecurringExpensesTableAnnotationComposer a) f,
+  ) {
+    final $$RecurringExpensesTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.id,
+          referencedTable: $db.recurringExpenses,
+          getReferencedColumn: (t) => t.tripId,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$RecurringExpensesTableAnnotationComposer(
+                $db: $db,
+                $table: $db.recurringExpenses,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
+
+  Expression<T> tripPlacesRefs<T extends Object>(
+    Expression<T> Function($$TripPlacesTableAnnotationComposer a) f,
+  ) {
+    final $$TripPlacesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.tripPlaces,
+      getReferencedColumn: (t) => t.tripId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TripPlacesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.tripPlaces,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$TripsTableTableManager
@@ -5184,6 +6776,8 @@ class $$TripsTableTableManager
             bool itineraryItemsRefs,
             bool expenseCommentsRefs,
             bool tripPhotosRefs,
+            bool recurringExpensesRefs,
+            bool tripPlacesRefs,
           })
         > {
   $$TripsTableTableManager(_$AppDatabase db, $TripsTable table)
@@ -5269,6 +6863,8 @@ class $$TripsTableTableManager
                 itineraryItemsRefs = false,
                 expenseCommentsRefs = false,
                 tripPhotosRefs = false,
+                recurringExpensesRefs = false,
+                tripPlacesRefs = false,
               }) {
                 return PrefetchHooks(
                   db: db,
@@ -5279,6 +6875,8 @@ class $$TripsTableTableManager
                     if (itineraryItemsRefs) db.itineraryItems,
                     if (expenseCommentsRefs) db.expenseComments,
                     if (tripPhotosRefs) db.tripPhotos,
+                    if (recurringExpensesRefs) db.recurringExpenses,
+                    if (tripPlacesRefs) db.tripPlaces,
                   ],
                   addJoins: null,
                   getPrefetchedDataCallback: (items) async {
@@ -5403,6 +7001,46 @@ class $$TripsTableTableManager
                           referencedColumn: 'trip_id',
                           typedResults: items,
                         ),
+                      if (recurringExpensesRefs)
+                        await $_getPrefetchedDataByColumns<
+                          Trip,
+                          $TripsTable,
+                          RecurringExpense,
+                          $RecurringExpensesTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$TripsTableReferences
+                              ._recurringExpensesRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$TripsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).recurringExpensesRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'trip_id',
+                          typedResults: items,
+                        ),
+                      if (tripPlacesRefs)
+                        await $_getPrefetchedDataByColumns<
+                          Trip,
+                          $TripsTable,
+                          TripPlace,
+                          $TripPlacesTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$TripsTableReferences
+                              ._tripPlacesRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$TripsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).tripPlacesRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'trip_id',
+                          typedResults: items,
+                        ),
                     ];
                   },
                 );
@@ -5430,6 +7068,8 @@ typedef $$TripsTableProcessedTableManager =
         bool itineraryItemsRefs,
         bool expenseCommentsRefs,
         bool tripPhotosRefs,
+        bool recurringExpensesRefs,
+        bool tripPlacesRefs,
       })
     >;
 typedef $$TravelersTableCreateCompanionBuilder = TravelersCompanion Function({
@@ -5504,6 +7144,27 @@ final class $$TravelersTableReferences
     ).filter((f) => f.travelerId.id.sqlEquals($_itemColumn<String>('id')!));
 
     final cache = $_typedResult.readTableOrNull(_expenseSplitsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$RecurringExpensesTable, List<RecurringExpense>>
+  _recurringExpensesRefsTable(_$AppDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.recurringExpenses,
+        aliasName: 'travelers__id__recurring_expenses__paid_by',
+      );
+
+  $$RecurringExpensesTableProcessedTableManager get recurringExpensesRefs {
+    final manager = $$RecurringExpensesTableTableManager(
+      $_db,
+      $_db.recurringExpenses,
+    ).filter((f) => f.paidBy.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _recurringExpensesRefsTable($_db),
+    );
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: cache),
     );
@@ -5608,6 +7269,31 @@ class $$TravelersTableFilterComposer
           }) => $$ExpenseSplitsTableFilterComposer(
             $db: $db,
             $table: $db.expenseSplits,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> recurringExpensesRefs(
+    Expression<bool> Function($$RecurringExpensesTableFilterComposer f) f,
+  ) {
+    final $$RecurringExpensesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.recurringExpenses,
+      getReferencedColumn: (t) => t.paidBy,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$RecurringExpensesTableFilterComposer(
+            $db: $db,
+            $table: $db.recurringExpenses,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -5774,6 +7460,32 @@ class $$TravelersTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> recurringExpensesRefs<T extends Object>(
+    Expression<T> Function($$RecurringExpensesTableAnnotationComposer a) f,
+  ) {
+    final $$RecurringExpensesTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.id,
+          referencedTable: $db.recurringExpenses,
+          getReferencedColumn: (t) => t.paidBy,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$RecurringExpensesTableAnnotationComposer(
+                $db: $db,
+                $table: $db.recurringExpenses,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
 }
 
 class $$TravelersTableTableManager
@@ -5793,6 +7505,7 @@ class $$TravelersTableTableManager
             bool tripId,
             bool expensesRefs,
             bool expenseSplitsRefs,
+            bool recurringExpensesRefs,
           })
         > {
   $$TravelersTableTableManager(_$AppDatabase db, $TravelersTable table)
@@ -5855,12 +7568,14 @@ class $$TravelersTableTableManager
                 tripId = false,
                 expensesRefs = false,
                 expenseSplitsRefs = false,
+                recurringExpensesRefs = false,
               }) {
                 return PrefetchHooks(
                   db: db,
                   explicitlyWatchedTables: [
                     if (expensesRefs) db.expenses,
                     if (expenseSplitsRefs) db.expenseSplits,
+                    if (recurringExpensesRefs) db.recurringExpenses,
                   ],
                   addJoins:
                       <
@@ -5934,6 +7649,26 @@ class $$TravelersTableTableManager
                           referencedColumn: 'traveler_id',
                           typedResults: items,
                         ),
+                      if (recurringExpensesRefs)
+                        await $_getPrefetchedDataByColumns<
+                          Traveler,
+                          $TravelersTable,
+                          RecurringExpense,
+                          $RecurringExpensesTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$TravelersTableReferences
+                              ._recurringExpensesRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$TravelersTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).recurringExpensesRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'paid_by',
+                          typedResults: items,
+                        ),
                     ];
                   },
                 );
@@ -5958,6 +7693,7 @@ typedef $$TravelersTableProcessedTableManager =
         bool tripId,
         bool expensesRefs,
         bool expenseSplitsRefs,
+        bool recurringExpensesRefs,
       })
     >;
 typedef $$CategoryAllocationsTableCreateCompanionBuilder =
@@ -8780,6 +10516,1008 @@ typedef $$TripPhotosTableProcessedTableManager =
       TripPhoto,
       PrefetchHooks Function({bool tripId})
     >;
+typedef $$RecurringExpensesTableCreateCompanionBuilder =
+    RecurringExpensesCompanion Function({
+      required String id,
+      required String tripId,
+      required String description,
+      required int amountPaise,
+      required String category,
+      required String paidBy,
+      required String splitsJson,
+      required int totalDays,
+      Value<int> generatedDaysCount,
+      required DateTime startDate,
+      Value<String?> notes,
+      Value<String> tagsJson,
+      Value<bool> isActive,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$RecurringExpensesTableUpdateCompanionBuilder =
+    RecurringExpensesCompanion Function({
+      Value<String> id,
+      Value<String> tripId,
+      Value<String> description,
+      Value<int> amountPaise,
+      Value<String> category,
+      Value<String> paidBy,
+      Value<String> splitsJson,
+      Value<int> totalDays,
+      Value<int> generatedDaysCount,
+      Value<DateTime> startDate,
+      Value<String?> notes,
+      Value<String> tagsJson,
+      Value<bool> isActive,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+final class $$RecurringExpensesTableReferences
+    extends
+        BaseReferences<
+          _$AppDatabase,
+          $RecurringExpensesTable,
+          RecurringExpense
+        > {
+  $$RecurringExpensesTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $TripsTable _tripIdTable(_$AppDatabase db) =>
+      db.trips.createAlias('recurring_expenses__trip_id__trips__id');
+
+  $$TripsTableProcessedTableManager get tripId {
+    final $_column = $_itemColumn<String>('trip_id')!;
+
+    final manager = $$TripsTableTableManager(
+      $_db,
+      $_db.trips,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_tripIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static $TravelersTable _paidByTable(_$AppDatabase db) =>
+      db.travelers.createAlias('recurring_expenses__paid_by__travelers__id');
+
+  $$TravelersTableProcessedTableManager get paidBy {
+    final $_column = $_itemColumn<String>('paid_by')!;
+
+    final manager = $$TravelersTableTableManager(
+      $_db,
+      $_db.travelers,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_paidByTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$RecurringExpensesTableFilterComposer
+    extends Composer<_$AppDatabase, $RecurringExpensesTable> {
+  $$RecurringExpensesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get amountPaise => $composableBuilder(
+    column: $table.amountPaise,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get splitsJson => $composableBuilder(
+    column: $table.splitsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get totalDays => $composableBuilder(
+    column: $table.totalDays,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get generatedDaysCount => $composableBuilder(
+    column: $table.generatedDaysCount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get startDate => $composableBuilder(
+    column: $table.startDate,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get tagsJson => $composableBuilder(
+    column: $table.tagsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isActive => $composableBuilder(
+    column: $table.isActive,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$TripsTableFilterComposer get tripId {
+    final $$TripsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.tripId,
+      referencedTable: $db.trips,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TripsTableFilterComposer(
+            $db: $db,
+            $table: $db.trips,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$TravelersTableFilterComposer get paidBy {
+    final $$TravelersTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.paidBy,
+      referencedTable: $db.travelers,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TravelersTableFilterComposer(
+            $db: $db,
+            $table: $db.travelers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$RecurringExpensesTableOrderingComposer
+    extends Composer<_$AppDatabase, $RecurringExpensesTable> {
+  $$RecurringExpensesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get amountPaise => $composableBuilder(
+    column: $table.amountPaise,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get splitsJson => $composableBuilder(
+    column: $table.splitsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get totalDays => $composableBuilder(
+    column: $table.totalDays,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get generatedDaysCount => $composableBuilder(
+    column: $table.generatedDaysCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get startDate => $composableBuilder(
+    column: $table.startDate,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get tagsJson => $composableBuilder(
+    column: $table.tagsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isActive => $composableBuilder(
+    column: $table.isActive,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$TripsTableOrderingComposer get tripId {
+    final $$TripsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.tripId,
+      referencedTable: $db.trips,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TripsTableOrderingComposer(
+            $db: $db,
+            $table: $db.trips,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$TravelersTableOrderingComposer get paidBy {
+    final $$TravelersTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.paidBy,
+      referencedTable: $db.travelers,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TravelersTableOrderingComposer(
+            $db: $db,
+            $table: $db.travelers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$RecurringExpensesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $RecurringExpensesTable> {
+  $$RecurringExpensesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get amountPaise => $composableBuilder(
+    column: $table.amountPaise,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get category =>
+      $composableBuilder(column: $table.category, builder: (column) => column);
+
+  GeneratedColumn<String> get splitsJson => $composableBuilder(
+    column: $table.splitsJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get totalDays =>
+      $composableBuilder(column: $table.totalDays, builder: (column) => column);
+
+  GeneratedColumn<int> get generatedDaysCount => $composableBuilder(
+    column: $table.generatedDaysCount,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get startDate =>
+      $composableBuilder(column: $table.startDate, builder: (column) => column);
+
+  GeneratedColumn<String> get notes =>
+      $composableBuilder(column: $table.notes, builder: (column) => column);
+
+  GeneratedColumn<String> get tagsJson =>
+      $composableBuilder(column: $table.tagsJson, builder: (column) => column);
+
+  GeneratedColumn<bool> get isActive =>
+      $composableBuilder(column: $table.isActive, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  $$TripsTableAnnotationComposer get tripId {
+    final $$TripsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.tripId,
+      referencedTable: $db.trips,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TripsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.trips,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$TravelersTableAnnotationComposer get paidBy {
+    final $$TravelersTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.paidBy,
+      referencedTable: $db.travelers,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TravelersTableAnnotationComposer(
+            $db: $db,
+            $table: $db.travelers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$RecurringExpensesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $RecurringExpensesTable,
+          RecurringExpense,
+          $$RecurringExpensesTableFilterComposer,
+          $$RecurringExpensesTableOrderingComposer,
+          $$RecurringExpensesTableAnnotationComposer,
+          $$RecurringExpensesTableCreateCompanionBuilder,
+          $$RecurringExpensesTableUpdateCompanionBuilder,
+          (RecurringExpense, $$RecurringExpensesTableReferences),
+          RecurringExpense,
+          PrefetchHooks Function({bool tripId, bool paidBy})
+        > {
+  $$RecurringExpensesTableTableManager(
+    _$AppDatabase db,
+    $RecurringExpensesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$RecurringExpensesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$RecurringExpensesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$RecurringExpensesTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> tripId = const Value.absent(),
+                Value<String> description = const Value.absent(),
+                Value<int> amountPaise = const Value.absent(),
+                Value<String> category = const Value.absent(),
+                Value<String> paidBy = const Value.absent(),
+                Value<String> splitsJson = const Value.absent(),
+                Value<int> totalDays = const Value.absent(),
+                Value<int> generatedDaysCount = const Value.absent(),
+                Value<DateTime> startDate = const Value.absent(),
+                Value<String?> notes = const Value.absent(),
+                Value<String> tagsJson = const Value.absent(),
+                Value<bool> isActive = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => RecurringExpensesCompanion(
+                id: id,
+                tripId: tripId,
+                description: description,
+                amountPaise: amountPaise,
+                category: category,
+                paidBy: paidBy,
+                splitsJson: splitsJson,
+                totalDays: totalDays,
+                generatedDaysCount: generatedDaysCount,
+                startDate: startDate,
+                notes: notes,
+                tagsJson: tagsJson,
+                isActive: isActive,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String tripId,
+                required String description,
+                required int amountPaise,
+                required String category,
+                required String paidBy,
+                required String splitsJson,
+                required int totalDays,
+                Value<int> generatedDaysCount = const Value.absent(),
+                required DateTime startDate,
+                Value<String?> notes = const Value.absent(),
+                Value<String> tagsJson = const Value.absent(),
+                Value<bool> isActive = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => RecurringExpensesCompanion.insert(
+                id: id,
+                tripId: tripId,
+                description: description,
+                amountPaise: amountPaise,
+                category: category,
+                paidBy: paidBy,
+                splitsJson: splitsJson,
+                totalDays: totalDays,
+                generatedDaysCount: generatedDaysCount,
+                startDate: startDate,
+                notes: notes,
+                tagsJson: tagsJson,
+                isActive: isActive,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$RecurringExpensesTable, RecurringExpense>(table),
+                  $$RecurringExpensesTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({tripId = false, paidBy = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (tripId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.tripId,
+                        referencedTable: $$RecurringExpensesTableReferences
+                            ._tripIdTable(db),
+                        referencedColumn: $$RecurringExpensesTableReferences
+                            ._tripIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+                    if (paidBy) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.paidBy,
+                        referencedTable: $$RecurringExpensesTableReferences
+                            ._paidByTable(db),
+                        referencedColumn: $$RecurringExpensesTableReferences
+                            ._paidByTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$RecurringExpensesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $RecurringExpensesTable,
+      RecurringExpense,
+      $$RecurringExpensesTableFilterComposer,
+      $$RecurringExpensesTableOrderingComposer,
+      $$RecurringExpensesTableAnnotationComposer,
+      $$RecurringExpensesTableCreateCompanionBuilder,
+      $$RecurringExpensesTableUpdateCompanionBuilder,
+      (RecurringExpense, $$RecurringExpensesTableReferences),
+      RecurringExpense,
+      PrefetchHooks Function({bool tripId, bool paidBy})
+    >;
+typedef $$TripPlacesTableCreateCompanionBuilder = TripPlacesCompanion Function({
+  required String id,
+  required String tripId,
+  required String name,
+  Value<String> category,
+  required double latitude,
+  required double longitude,
+  Value<String?> addressNote,
+  Value<int> dayNumber,
+  Value<bool> visited,
+  required DateTime createdAt,
+  Value<int> rowid,
+});
+typedef $$TripPlacesTableUpdateCompanionBuilder = TripPlacesCompanion Function({
+  Value<String> id,
+  Value<String> tripId,
+  Value<String> name,
+  Value<String> category,
+  Value<double> latitude,
+  Value<double> longitude,
+  Value<String?> addressNote,
+  Value<int> dayNumber,
+  Value<bool> visited,
+  Value<DateTime> createdAt,
+  Value<int> rowid,
+});
+
+final class $$TripPlacesTableReferences
+    extends BaseReferences<_$AppDatabase, $TripPlacesTable, TripPlace> {
+  $$TripPlacesTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $TripsTable _tripIdTable(_$AppDatabase db) =>
+      db.trips.createAlias('trip_places__trip_id__trips__id');
+
+  $$TripsTableProcessedTableManager get tripId {
+    final $_column = $_itemColumn<String>('trip_id')!;
+
+    final manager = $$TripsTableTableManager(
+      $_db,
+      $_db.trips,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_tripIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$TripPlacesTableFilterComposer
+    extends Composer<_$AppDatabase, $TripPlacesTable> {
+  $$TripPlacesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get latitude => $composableBuilder(
+    column: $table.latitude,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get longitude => $composableBuilder(
+    column: $table.longitude,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get addressNote => $composableBuilder(
+    column: $table.addressNote,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get dayNumber => $composableBuilder(
+    column: $table.dayNumber,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get visited => $composableBuilder(
+    column: $table.visited,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$TripsTableFilterComposer get tripId {
+    final $$TripsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.tripId,
+      referencedTable: $db.trips,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TripsTableFilterComposer(
+            $db: $db,
+            $table: $db.trips,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TripPlacesTableOrderingComposer
+    extends Composer<_$AppDatabase, $TripPlacesTable> {
+  $$TripPlacesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get latitude => $composableBuilder(
+    column: $table.latitude,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get longitude => $composableBuilder(
+    column: $table.longitude,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get addressNote => $composableBuilder(
+    column: $table.addressNote,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get dayNumber => $composableBuilder(
+    column: $table.dayNumber,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get visited => $composableBuilder(
+    column: $table.visited,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$TripsTableOrderingComposer get tripId {
+    final $$TripsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.tripId,
+      referencedTable: $db.trips,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TripsTableOrderingComposer(
+            $db: $db,
+            $table: $db.trips,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TripPlacesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $TripPlacesTable> {
+  $$TripPlacesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get category =>
+      $composableBuilder(column: $table.category, builder: (column) => column);
+
+  GeneratedColumn<double> get latitude =>
+      $composableBuilder(column: $table.latitude, builder: (column) => column);
+
+  GeneratedColumn<double> get longitude =>
+      $composableBuilder(column: $table.longitude, builder: (column) => column);
+
+  GeneratedColumn<String> get addressNote => $composableBuilder(
+    column: $table.addressNote,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get dayNumber =>
+      $composableBuilder(column: $table.dayNumber, builder: (column) => column);
+
+  GeneratedColumn<bool> get visited =>
+      $composableBuilder(column: $table.visited, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  $$TripsTableAnnotationComposer get tripId {
+    final $$TripsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.tripId,
+      referencedTable: $db.trips,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TripsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.trips,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TripPlacesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $TripPlacesTable,
+          TripPlace,
+          $$TripPlacesTableFilterComposer,
+          $$TripPlacesTableOrderingComposer,
+          $$TripPlacesTableAnnotationComposer,
+          $$TripPlacesTableCreateCompanionBuilder,
+          $$TripPlacesTableUpdateCompanionBuilder,
+          (TripPlace, $$TripPlacesTableReferences),
+          TripPlace,
+          PrefetchHooks Function({bool tripId})
+        > {
+  $$TripPlacesTableTableManager(_$AppDatabase db, $TripPlacesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$TripPlacesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$TripPlacesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$TripPlacesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> tripId = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String> category = const Value.absent(),
+                Value<double> latitude = const Value.absent(),
+                Value<double> longitude = const Value.absent(),
+                Value<String?> addressNote = const Value.absent(),
+                Value<int> dayNumber = const Value.absent(),
+                Value<bool> visited = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TripPlacesCompanion(
+                id: id,
+                tripId: tripId,
+                name: name,
+                category: category,
+                latitude: latitude,
+                longitude: longitude,
+                addressNote: addressNote,
+                dayNumber: dayNumber,
+                visited: visited,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String tripId,
+                required String name,
+                Value<String> category = const Value.absent(),
+                required double latitude,
+                required double longitude,
+                Value<String?> addressNote = const Value.absent(),
+                Value<int> dayNumber = const Value.absent(),
+                Value<bool> visited = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => TripPlacesCompanion.insert(
+                id: id,
+                tripId: tripId,
+                name: name,
+                category: category,
+                latitude: latitude,
+                longitude: longitude,
+                addressNote: addressNote,
+                dayNumber: dayNumber,
+                visited: visited,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$TripPlacesTable, TripPlace>(table),
+                  $$TripPlacesTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({tripId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (tripId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.tripId,
+                        referencedTable: $$TripPlacesTableReferences
+                            ._tripIdTable(db),
+                        referencedColumn: $$TripPlacesTableReferences
+                            ._tripIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$TripPlacesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $TripPlacesTable,
+      TripPlace,
+      $$TripPlacesTableFilterComposer,
+      $$TripPlacesTableOrderingComposer,
+      $$TripPlacesTableAnnotationComposer,
+      $$TripPlacesTableCreateCompanionBuilder,
+      $$TripPlacesTableUpdateCompanionBuilder,
+      (TripPlace, $$TripPlacesTableReferences),
+      TripPlace,
+      PrefetchHooks Function({bool tripId})
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -8800,4 +11538,8 @@ class $AppDatabaseManager {
       $$ExpenseCommentsTableTableManager(_db, _db.expenseComments);
   $$TripPhotosTableTableManager get tripPhotos =>
       $$TripPhotosTableTableManager(_db, _db.tripPhotos);
+  $$RecurringExpensesTableTableManager get recurringExpenses =>
+      $$RecurringExpensesTableTableManager(_db, _db.recurringExpenses);
+  $$TripPlacesTableTableManager get tripPlaces =>
+      $$TripPlacesTableTableManager(_db, _db.tripPlaces);
 }
