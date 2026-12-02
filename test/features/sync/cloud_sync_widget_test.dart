@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:drift/drift.dart';
+import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +12,8 @@ import 'package:yeetrip/core/sync/remote_sync_repository.dart';
 import 'package:yeetrip/core/sync/sync_engine.dart';
 import 'package:yeetrip/core/sync/sync_models.dart';
 import 'package:yeetrip/core/sync/sync_providers.dart';
+import 'package:yeetrip/core/sync/sync_room_storage.dart';
+import 'package:yeetrip/core/sync/trip_invite_codec.dart';
 import 'package:yeetrip/data/local/app_database.dart' hide Traveler;
 import 'package:yeetrip/data/providers.dart';
 import 'package:yeetrip/features/sync/presentation/widgets/cloud_sync_sheet.dart';
@@ -317,6 +319,96 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(CloudSyncSheet), findsOneWidget);
+    });
+
+    testWidgets('JoinTripDialog imports full offline yeetrip://join?code=...&p=... invite link',
+        (tester) async {
+      final storage = InMemorySyncRoomStorage();
+      final testDb = AppDatabase(NativeDatabase.memory());
+      addTearDown(() => testDb.close());
+
+      final authStorage = InMemoryAuthStorage();
+      final authService = AuthService(storage: authStorage);
+      await authService.signInWithGoogle(
+        customEmail: 'rohan@gmail.com',
+        customName: 'Rohan',
+        defaultUpiVpa: 'rohan@okhdfcbank',
+      );
+
+      final createdAt = DateTime.utc(2026, 12, 1, 9, 0);
+      final snapshot = RemoteTripSnapshot(
+        inviteCode: 'SPITI-2',
+        trip: SyncEntityRecord(
+          entityId: 'trip-spiti-99',
+          entityType: SyncEntityType.trip,
+          tripId: 'trip-spiti-99',
+          version: 1,
+          updatedAt: createdAt,
+          data: {
+            'name': 'Spiti Roadtrip',
+            'totalBudgetPaise': 4500000,
+            'days': 6,
+            'currency': 'INR',
+            'createdAt': createdAt.toIso8601String(),
+            'categoryAllocations': const {
+              'Stay': 30,
+              'Food': 25,
+              'Transport': 25,
+              'Activities': 10,
+              'Shopping': 5,
+              'Buffer': 5,
+            },
+          },
+        ),
+        travelers: [
+          SyncEntityRecord(
+            entityId: 'tr-host-1',
+            entityType: SyncEntityType.traveler,
+            tripId: 'trip-spiti-99',
+            version: 1,
+            updatedAt: createdAt,
+            data: const {'name': 'Aarav', 'upiVpa': 'aarav@upi'},
+          ),
+        ],
+        expenses: const [],
+      );
+      // Adjust inviteCode to strict ABC-123 format for codec
+      final validSnapshot = RemoteTripSnapshot(
+        inviteCode: 'SPI-202',
+        trip: snapshot.trip,
+        travelers: snapshot.travelers,
+        expenses: snapshot.expenses,
+      );
+      final link = TripInviteCodec.encodeFullUri(validSnapshot);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            databaseProvider.overrideWithValue(testDb),
+            syncRoomStorageProvider.overrideWithValue(storage),
+            authServiceProvider.overrideWithValue(authService),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: JoinTripDialog(initialInviteInput: link),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('embedded_invite_preview')), findsOneWidget);
+      expect(find.textContaining('Spiti Roadtrip'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('submit_join_trip_btn')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('invite_code_input')), findsNothing);
+      final joinedTrip = await (testDb.select(testDb.trips)
+            ..where((t) => t.id.equals('trip-spiti-99')))
+          .getSingleOrNull();
+      expect(joinedTrip, isNotNull);
+      expect(joinedTrip!.name, 'Spiti Roadtrip');
     });
   });
 }
