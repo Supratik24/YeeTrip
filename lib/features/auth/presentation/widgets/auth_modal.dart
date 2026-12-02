@@ -55,7 +55,11 @@ class _AuthModalState extends ConsumerState<AuthModal> {
   @override
   void initState() {
     super.initState();
-    // Do not pre-fill generated bank names; user writes their own UPI ID.
+    final prefill = widget.prefilledUpi?.trim();
+    if (prefill != null && prefill.isNotEmpty) {
+      _googleUpiController.text = prefill;
+      _profileUpiController.text = prefill;
+    }
   }
 
   @override
@@ -112,8 +116,13 @@ class _AuthModalState extends ConsumerState<AuthModal> {
               ? account.displayName!.trim()
               : auth.deriveDisplayNameFromEmail(account.email);
 
-          // Never auto-fill bank names. User must type their own UPI ID!
-          _profileUpiController.clear();
+          // Pre-fill from passed UPI if any, otherwise let user type their own UPI ID.
+          final prefill = widget.prefilledUpi?.trim();
+          if (prefill != null && prefill.isNotEmpty) {
+            _profileUpiController.text = prefill;
+          } else {
+            _profileUpiController.clear();
+          }
 
           _isGoogleProfileStep = true;
           _isLoading = false;
@@ -125,10 +134,13 @@ class _AuthModalState extends ConsumerState<AuthModal> {
         setState(() {
           _isLoading = false;
           final err = e.toString();
-          if (err.contains('canceled') || err.contains('cancelled') || err.contains('Sign in canceled')) {
+          if (err.contains('canceled') ||
+              err.contains('cancelled') ||
+              err.contains('Sign in canceled')) {
             _errorMessage = 'Google sign-in was cancelled';
           } else {
-            _errorMessage = 'Google sign-in: $err. You can also sign in manually below.';
+            _errorMessage =
+                'Google OAuth is unavailable on this build. Please enter your Gmail & UPI below or use Email / Phone OTP.';
           }
         });
       }
