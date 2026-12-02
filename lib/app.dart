@@ -5,16 +5,34 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/locale_provider.dart';
 import 'core/router.dart';
+import 'core/services/deep_link_service.dart';
 import 'core/theme.dart';
 import 'core/theme_provider.dart';
 import 'l10n/app_localizations.dart';
 
 /// Root application widget.
-class YeeTripApp extends ConsumerWidget {
+class YeeTripApp extends ConsumerStatefulWidget {
   const YeeTripApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<YeeTripApp> createState() => _YeeTripAppState();
+}
+
+class _YeeTripAppState extends ConsumerState<YeeTripApp> {
+  @override
+  void initState() {
+    super.initState();
+    DeepLinkService.listen(
+      onInvite: (payload) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          appRouter.go('/join', extra: payload);
+        });
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final activeLocale = ref.watch(appLocaleProvider);
     final activeThemeMode = ref.watch(appThemeModeProvider);
 
