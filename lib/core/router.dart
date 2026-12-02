@@ -6,6 +6,7 @@ import '../features/gallery/presentation/screens/trip_gallery_screen.dart';
 import '../features/itinerary/presentation/screens/itinerary_screen.dart';
 import '../features/places/presentation/screens/trip_places_screen.dart';
 import '../features/splash/presentation/animated_splash_screen.dart';
+import '../features/sync/presentation/widgets/join_trip_dialog.dart';
 import '../features/trips/presentation/screens/trip_detail_scaffold.dart';
 import '../features/trips/presentation/screens/trip_edit_screen.dart';
 import '../features/trips/presentation/screens/trip_list_screen.dart';
@@ -14,10 +15,34 @@ import '../features/trips/presentation/screens/trip_setup_screen.dart';
 /// App router configuration with go_router.
 final appRouter = GoRouter(
   initialLocation: '/splash',
+  redirect: (context, state) {
+    final uri = state.uri;
+    if (uri.scheme == 'yeetrip' &&
+        (uri.host == 'join' || uri.path == '/join')) {
+      return Uri(
+        path: '/join',
+        queryParameters: uri.queryParameters,
+      ).toString();
+    }
+    return null;
+  },
   routes: [
     GoRoute(
       path: '/splash',
       builder: (context, state) => const AnimatedSplashScreen(),
+    ),
+    GoRoute(
+      path: '/join',
+      builder: (context, state) {
+        final extraPayload = state.extra as String?;
+        final inviteUri = extraPayload ??
+            Uri(
+              scheme: 'yeetrip',
+              host: 'join',
+              queryParameters: state.uri.queryParameters,
+            ).toString();
+        return _JoinTripDeepLinkPage(initialInviteUri: inviteUri);
+      },
     ),
     GoRoute(
       path: '/',
@@ -120,3 +145,49 @@ final appRouter = GoRouter(
     ),
   ),
 );
+
+/// Renders [TripListScreen] and opens [JoinTripDialog] pre-filled from a
+/// `yeetrip://join?code=...&p=...` deep link.
+class _JoinTripDeepLinkPage extends StatefulWidget {
+  final String initialInviteUri;
+
+  const _JoinTripDeepLinkPage({required this.initialInviteUri});
+
+  @override
+  State<_JoinTripDeepLinkPage> createState() => _JoinTripDeepLinkPageState();
+}
+
+class _JoinTripDeepLinkPageState extends State<_JoinTripDeepLinkPage> {
+  String? _handledUri;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleDialog();
+  }
+
+  @override
+  void didUpdateWidget(covariant _JoinTripDeepLinkPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialInviteUri != widget.initialInviteUri) {
+      _scheduleDialog();
+    }
+  }
+
+  void _scheduleDialog() {
+    if (_handledUri == widget.initialInviteUri) return;
+    _handledUri = widget.initialInviteUri;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      showDialog<void>(
+        context: context,
+        builder: (_) => JoinTripDialog(
+          initialInviteInput: widget.initialInviteUri,
+        ),
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => const TripListScreen();
+}
