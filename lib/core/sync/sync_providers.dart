@@ -2,19 +2,70 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/providers.dart';
 import 'remote_sync_repository.dart';
+import 'rest_remote_sync_repository.dart';
 import 'sync_engine.dart';
 import 'sync_models.dart';
+import 'sync_room_storage.dart';
 
-/// Provider for remote cloud sync server.
+/// Persistent room metadata and cached snapshot storage.
+final syncRoomStorageProvider = Provider<SyncRoomStorage>((ref) {
+  return SharedPrefsSyncRoomStorage();
+});
+
+/// Reactive cloud backend URL & token configuration stored via [SyncRoomStorage].
+class CloudBackendConfigNotifier extends Notifier<CloudBackendConfig> {
+  bool _loaded = false;
+
+  @override
+  CloudBackendConfig build() {
+    if (!_loaded) {
+      _loaded = true;
+      _loadAsync();
+    }
+    return const CloudBackendConfig();
+  }
+
+  Future<void> _loadAsync() async {
+    try {
+      final storage = ref.read(syncRoomStorageProvider);
+      final loaded = await storage.loadCloudConfig();
+      if (!ref.mounted) return;
+      state = loaded;
+    } catch (_) {}
+  }
+
+  Future<void> saveConfig(CloudBackendConfig config) async {
+    state = config;
+    final storage = ref.read(syncRoomStorageProvider);
+    await storage.saveCloudConfig(config);
+    final remote = ref.read(remoteSyncRepositoryProvider);
+    if (remote is HybridRemoteSyncRepository) {
+      await remote.updateConfig(config);
+    }
+  }
+}
+
+final cloudBackendConfigProvider =
+    NotifierProvider<CloudBackendConfigNotifier, CloudBackendConfig>(
+  CloudBackendConfigNotifier.new,
+);
+
+/// Provider for remote cloud sync server (local persistent cache + optional HTTPS REST).
 final remoteSyncRepositoryProvider = Provider<RemoteSyncRepository>((ref) {
-  return MockRemoteSyncServer();
+  final storage = ref.watch(syncRoomStorageProvider);
+  return HybridRemoteSyncRepository(storage: storage);
 });
 
 /// Provider for YeeTrip sync engine.
 final syncEngineProvider = Provider<SyncEngine>((ref) {
   final db = ref.watch(databaseProvider);
   final remote = ref.watch(remoteSyncRepositoryProvider);
-  return SyncEngine(db: db, remoteSync: remote);
+  final roomStorage = ref.watch(syncRoomStorageProvider);
+  return SyncEngine(
+    db: db,
+    remoteSync: remote,
+    roomStorage: roomStorage,
+  );
 });
 
 /// Reactive stream of sync room metadata for a trip.
