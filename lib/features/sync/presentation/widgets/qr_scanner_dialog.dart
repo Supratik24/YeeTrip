@@ -2,13 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../../../../core/sync/trip_invite_codec.dart';
+
 /// Full-screen QR code scanner dialog for joining shared YeeTrip rooms.
 /// Supports both live camera scanning and importing a QR screenshot from gallery.
 class QrScannerDialog extends StatefulWidget {
   const QrScannerDialog({super.key});
 
-  /// Opens the QR scanner dialog and returns a formatted invite code
-  /// (e.g. `ABC-123`) if scanned, or `null` if cancelled.
+  /// Opens the QR scanner dialog and returns the raw scanned invite payload
+  /// (either a full `yeetrip://join?code=...&p=...` URI or a normalized `ABC-123`
+  /// invite code), or `null` if cancelled.
   static Future<String?> show(BuildContext context) {
     return showDialog<String>(
       context: context,
@@ -17,25 +20,18 @@ class QrScannerDialog extends StatefulWidget {
   }
 
   /// Extracts a normalized `ABC-123` invite code from raw QR payload text
-  /// (supports `yeetrip://join?code=ABC-123`, `ABC-123`, or `ABC123`).
+  /// (supports `yeetrip://join?code=ABC-123`, `yeetrip://join?code=ABC-123&p=...`,
+  /// `YEETRIP1:...`, `ABC-123`, or `ABC123`).
   static String? extractInviteCode(String rawValue) {
-    final trimmed = rawValue.trim();
-    if (trimmed.isEmpty) return null;
+    return TripInviteCodec.extract(rawValue)?.inviteCode;
+  }
 
-    String candidate = trimmed;
-    final uri = Uri.tryParse(trimmed);
-    if (uri != null && uri.queryParameters.containsKey('code')) {
-      candidate = uri.queryParameters['code'] ?? trimmed;
-    }
-
-    final clean = candidate.trim().toUpperCase().replaceAll(' ', '');
-    if (RegExp(r'^[A-Z0-9]{3}-[A-Z0-9]{3}$').hasMatch(clean)) {
-      return clean;
-    }
-    if (RegExp(r'^[A-Z0-9]{6}$').hasMatch(clean)) {
-      return '${clean.substring(0, 3)}-${clean.substring(3)}';
-    }
-    return null;
+  /// Extracts the richest supported invite string from raw QR text (preserving
+  /// the compressed offline trip payload `&p=...` or `YEETRIP1:...` when present).
+  static String? extractQrPayload(String rawValue) {
+    final parsed = TripInviteCodec.extract(rawValue);
+    if (parsed == null) return null;
+    return parsed.hasEmbeddedSnapshot ? parsed.rawTokenOrCode : parsed.inviteCode;
   }
 
   @override
@@ -60,10 +56,10 @@ class _QrScannerDialogState extends State<QrScannerDialog> {
     for (final barcode in capture.barcodes) {
       final raw = barcode.rawValue;
       if (raw == null) continue;
-      final code = QrScannerDialog.extractInviteCode(raw);
-      if (code != null) {
+      final payload = QrScannerDialog.extractQrPayload(raw);
+      if (payload != null) {
         _handled = true;
-        Navigator.of(context).pop(code);
+        Navigator.of(context).pop(payload);
         return;
       }
     }
@@ -78,11 +74,11 @@ class _QrScannerDialogState extends State<QrScannerDialog> {
       final capture = await _controller.analyzeImage(picked.path);
       if (capture != null && capture.barcodes.isNotEmpty) {
         for (final b in capture.barcodes) {
-          final code =
-              b.rawValue != null ? QrScannerDialog.extractInviteCode(b.rawValue!) : null;
-          if (code != null && mounted) {
+          final payload =
+              b.rawValue != null ? QrScannerDialog.extractQrPayload(b.rawValue!) : null;
+          if (payload != null && mounted) {
             _handled = true;
-            Navigator.of(context).pop(code);
+            Navigator.of(context).pop(payload);
             return;
           }
         }
