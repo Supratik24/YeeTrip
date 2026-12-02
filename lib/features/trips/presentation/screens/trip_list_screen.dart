@@ -91,35 +91,11 @@ class TripListScreen extends ConsumerWidget {
   }
 
   Future<void> _handleJoinTrip(BuildContext context, WidgetRef ref) async {
-    final auth = ref.read(authServiceProvider);
-    if (auth.currentState.isGuest) {
-      final user = await showModalBottomSheet<UserProfile>(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: Colors.transparent,
-        builder: (_) => const AuthModal(
-          reason: 'Sign in or create an account to join a trip',
-          isJoining: true,
-        ),
-      );
-      if (user == null) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Sign-in is required to join a trip'),
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
-        return;
-      }
-    }
-    if (context.mounted) {
-      showDialog(
-        context: context,
-        builder: (_) => const JoinTripDialog(),
-      );
-    }
+    if (!context.mounted) return;
+    await showDialog<TripWithDetails>(
+      context: context,
+      builder: (_) => const JoinTripDialog(),
+    );
   }
 
   @override
