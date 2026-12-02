@@ -4,15 +4,95 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var pendingInvitePayload: String? = null
+    private var deepLinkChannel: MethodChannel? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        extractFileInviteFromIntent(intent)
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        val filePayload = readFilePayload(intent)
+        if (filePayload != null) {
+            intent.data = null
+            setIntent(intent)
+            if (deepLinkChannel != null) {
+                deepLinkChannel?.invokeMethod("onInviteReceived", filePayload)
+            } else {
+                pendingInvitePayload = filePayload
+            }
+        } else {
+            val uriString = intent.dataString
+            if (uriString != null && uriString.startsWith("yeetrip://", ignoreCase = true)) {
+                if (deepLinkChannel != null) {
+                    deepLinkChannel?.invokeMethod("onInviteReceived", uriString)
+                } else {
+                    pendingInvitePayload = uriString
+                }
+            }
+        }
+        super.onNewIntent(intent)
+    }
+
+    private fun extractFileInviteFromIntent(targetIntent: Intent?) {
+        val payload = readFilePayload(targetIntent) ?: return
+        pendingInvitePayload = payload
+        targetIntent?.data = null
+        if (targetIntent != null) {
+            setIntent(targetIntent)
+        }
+    }
+
+    private fun readFilePayload(targetIntent: Intent?): String? {
+        if (targetIntent?.action != Intent.ACTION_VIEW) return null
+        val uri: Uri = targetIntent.data ?: return null
+        val scheme = uri.scheme?.lowercase() ?: return null
+        if (scheme != "content" && scheme != "file") return null
+        return try {
+            contentResolver.openInputStream(uri)?.use { stream ->
+                val maxBytes = 2 * 1024 * 1024
+                val buffer = ByteArray(maxBytes)
+                var totalRead = 0
+                while (totalRead < maxBytes) {
+                    val count = stream.read(buffer, totalRead, maxBytes - totalRead)
+                    if (count <= 0) break
+                    totalRead += count
+                }
+                if (totalRead > 0) String(buffer, 0, totalRead, Charsets.UTF_8) else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        deepLinkChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.yeetrip.yeetrip/deep_link"
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "consumeInitialInvite" -> {
+                        val payload = pendingInvitePayload
+                        pendingInvitePayload = null
+                        result.success(payload)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
