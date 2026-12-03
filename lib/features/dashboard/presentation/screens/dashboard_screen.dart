@@ -216,8 +216,8 @@ class _DashboardPlacesCard extends StatelessWidget {
                     ),
                     Text(
                       count == 0
-                          ? 'Save offline map coordinates & Google Maps pins'
-                          : '$count pinned place${count == 1 ? "" : "s"} • Tap to open',
+                          ? 'Save trip spots by name & get instant Maps routes'
+                          : '$count trip stop${count == 1 ? "" : "s"} • Tap to open',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
