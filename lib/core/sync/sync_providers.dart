@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/providers.dart';
+import 'local_share_server.dart';
 import 'remote_sync_repository.dart';
 import 'rest_remote_sync_repository.dart';
 import 'sync_engine.dart';
@@ -80,4 +81,11 @@ final tripSyncStatusProvider =
     StreamProvider.family<SyncStatus, String>((ref, tripId) {
   final engine = ref.watch(syncEngineProvider);
   return engine.watchSyncStatus(tripId);
+});
+
+/// Singleton local Wi-Fi/Hotspot share HTTP server kept alive while sharing.
+final localShareServerProvider = Provider<LocalShareServer>((ref) {
+  final server = LocalShareServer();
+  ref.onDispose(server.stop);
+  return server;
 });
