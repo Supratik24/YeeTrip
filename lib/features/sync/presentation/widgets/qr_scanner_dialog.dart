@@ -27,11 +27,13 @@ class QrScannerDialog extends StatefulWidget {
   }
 
   /// Extracts the richest supported invite string from raw QR text (preserving
-  /// the compressed offline trip payload `&p=...` or `YEETRIP1:...` when present).
+  /// the compressed offline trip payload `&p=...`, `&host=...`, or `YEETRIP1:...` when present).
   static String? extractQrPayload(String rawValue) {
     final parsed = TripInviteCodec.extract(rawValue);
     if (parsed == null) return null;
-    return parsed.hasEmbeddedSnapshot ? parsed.rawTokenOrCode : parsed.inviteCode;
+    return (parsed.hasEmbeddedSnapshot || parsed.hasLanHost)
+        ? parsed.rawTokenOrCode
+        : parsed.inviteCode;
   }
 
   @override
