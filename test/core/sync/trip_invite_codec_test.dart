@@ -212,6 +212,26 @@ void main() {
           containsAll(['Aarav', 'Diya', 'Rohan']));
       final rohan = joinedOnB.travelers.firstWhere((t) => t.name == 'Rohan');
       expect(rohan.upiVpa, 'rohan@okaxis');
+
+      // Compact QR omits expense list cleanly for faster camera scan
+      final compactQr = TripInviteCodec.encodeQrUri(
+        hostSnapshot,
+        includeExpenses: false,
+      );
+      expect(compactQr.includedExpenseCount, 0);
+      expect(compactQr.uri.length, lessThan(qrUri.length));
+
+      // Clickable Wi-Fi LAN HTTP link & deep link with host param parse cleanly
+      final lanParsed =
+          TripInviteCodec.extract('http://192.168.1.40:45231/join');
+      expect(lanParsed?.hasLanHost, isTrue);
+      expect(lanParsed?.lanHost, '192.168.1.40:45231');
+
+      final deepLanParsed = TripInviteCodec.extract(
+        'yeetrip://join?code=COO-980&host=192.168.1.40:45231',
+      );
+      expect(deepLanParsed?.inviteCode, 'COO-980');
+      expect(deepLanParsed?.lanHost, '192.168.1.40:45231');
     });
   });
 }
