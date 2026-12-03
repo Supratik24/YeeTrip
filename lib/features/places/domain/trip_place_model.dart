@@ -1,3 +1,5 @@
+import 'dart:math';
+
 /// Categories for offline saved trip places & map pins.
 enum PlacePinCategory {
   spot('Spot', 'Sightseeing'),
@@ -20,7 +22,8 @@ enum PlacePinCategory {
   }
 }
 
-/// Offline saved place pin ("Places we visited") with coordinates for Google Maps links.
+/// Saved trip place stop ("Places & Route") supporting optional coordinates,
+/// name/area-based Google Maps navigation, and day-by-day route tracking.
 class TripPlaceModel {
   final String id;
   final String tripId;
@@ -38,26 +41,102 @@ class TripPlaceModel {
     required this.tripId,
     required this.name,
     this.category = 'Spot',
-    required this.latitude,
-    required this.longitude,
+    this.latitude = 0.0,
+    this.longitude = 0.0,
     this.addressNote,
     this.dayNumber = 1,
     this.visited = true,
     required this.createdAt,
   });
 
+  /// True when actual geo-coordinates were resolved (search or Maps link).
+  bool get hasExactCoordinates =>
+      latitude.abs() > 1e-6 || longitude.abs() > 1e-6;
+
   String get formattedCoordinates =>
       '${latitude.toStringAsFixed(4)}, ${longitude.toStringAsFixed(4)}';
 
-  /// Builds an external Google Maps URI opening directly at this pin's coordinates.
-  Uri get googleMapsUri => Uri.https(
+  /// Haversine straight-line distance in kilometers between two geo-pinned places.
+  double? distanceKmTo(TripPlaceModel other) {
+    if (!hasExactCoordinates || !other.hasExactCoordinates) return null;
+    const earthRadiusKm = 6371.0;
+    final dLat = _deg2Rad(other.latitude - latitude);
+    final dLng = _deg2Rad(other.longitude - longitude);
+    final a = sin(dLat / 2) * sin(dLat / 2) +
+        cos(_deg2Rad(latitude)) *
+            cos(_deg2Rad(other.latitude)) *
+            sin(dLng / 2) *
+            sin(dLng / 2);
+    final c = 2 * atan2(sqrt(a), sqrt(1 - a));
+    return earthRadiusKm * c;
+  }
+
+  static double _deg2Rad(double deg) => deg * (pi / 180.0);
+
+  /// Builds an external Google Maps URI using exact coordinates when known,
+  /// or place name + address/area when added without coordinates.
+  Uri buildGoogleMapsUri({String? destinationHint}) {
+    if (hasExactCoordinates) {
+      return Uri.https(
         'www.google.com',
         '/maps/search/',
         {
           'api': '1',
-          'query': '${latitude.toStringAsFixed(6)},${longitude.toStringAsFixed(6)}',
+          'query':
+              '${latitude.toStringAsFixed(6)},${longitude.toStringAsFixed(6)}',
         },
       );
+    }
+
+    final parts = <String>[
+      name.trim(),
+      if (addressNote != null && addressNote!.trim().isNotEmpty)
+        addressNote!.trim()
+      else if (destinationHint != null && destinationHint.trim().isNotEmpty)
+        destinationHint.trim(),
+    ];
+    return Uri.https(
+      'www.google.com',
+      '/maps/search/',
+      {
+        'api': '1',
+        'query': parts.join(', '),
+      },
+    );
+  }
+
+  /// Backward-compatible Google Maps URI getter.
+  Uri get googleMapsUri => buildGoogleMapsUri();
+
+  /// Builds a multi-stop Google Maps directions URI for [places].
+  static Uri? buildRouteUri(
+    List<TripPlaceModel> places, {
+    String? destinationHint,
+  }) {
+    if (places.isEmpty) return null;
+    if (places.length == 1) {
+      return places.first.buildGoogleMapsUri(destinationHint: destinationHint);
+    }
+
+    String stopQuery(TripPlaceModel p) {
+      if (p.hasExactCoordinates) {
+        return '${p.latitude.toStringAsFixed(6)},${p.longitude.toStringAsFixed(6)}';
+      }
+      final hint = (p.addressNote != null && p.addressNote!.trim().isNotEmpty)
+          ? p.addressNote!.trim()
+          : (destinationHint?.trim() ?? '');
+      return hint.isNotEmpty ? '${p.name.trim()}, $hint' : p.name.trim();
+    }
+
+    final stops = places.map(stopQuery).toList();
+    final params = <String, String>{
+      'api': '1',
+      'origin': stops.first,
+      'destination': stops.last,
+      if (stops.length > 2) 'waypoints': stops.sublist(1, stops.length - 1).join('|'),
+    };
+    return Uri.https('www.google.com', '/maps/dir/', params);
+  }
 
   /// Parses `"lat, lng"` or Google Maps URLs containing `@lat,lng` or `q=lat,lng`.
   static (double lat, double lng)? parseCoordinates(String rawInput) {
