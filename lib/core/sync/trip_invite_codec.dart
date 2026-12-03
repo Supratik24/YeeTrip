@@ -8,15 +8,18 @@ import 'sync_models.dart';
 class ParsedInviteInput {
   final String inviteCode;
   final RemoteTripSnapshot? snapshot;
+  final String? lanHost;
   final String rawTokenOrCode;
 
   const ParsedInviteInput({
     required this.inviteCode,
     required this.rawTokenOrCode,
     this.snapshot,
+    this.lanHost,
   });
 
   bool get hasEmbeddedSnapshot => snapshot != null;
+  bool get hasLanHost => lanHost != null && lanHost!.isNotEmpty;
 }
 
 /// Encoded QR URI along with whether older expenses had to be omitted to keep
@@ -49,6 +52,10 @@ class TripInviteCodec {
 
   static final RegExp _deepLinkPattern = RegExp(
     r'yeetrip://[^\s<>"]+',
+    caseSensitive: false,
+  );
+  static final RegExp _lanHttpPattern = RegExp(
+    r'https?://(\d{1,3}(?:\.\d{1,3}){3}:\d+)[^\s<>"]*',
     caseSensitive: false,
   );
   static final RegExp _tokenPattern = RegExp(
@@ -167,9 +174,27 @@ class TripInviteCodec {
   /// prioritizing trip metadata + travelers + most recent expenses if needed.
   static InviteQrEncodingResult encodeQrUri(
     RemoteTripSnapshot snapshot, {
+    bool includeExpenses = true,
     int maxLength = defaultMaxQrUriLength,
   }) {
     final totalExpenses = snapshot.expenses.length;
+    if (!includeExpenses) {
+      final compactUri = Uri(
+        scheme: 'yeetrip',
+        host: 'join',
+        queryParameters: {
+          'code': snapshot.inviteCode,
+          'p': encodeCompressedPayload(snapshot, maxExpenses: 0),
+        },
+      ).toString();
+      return InviteQrEncodingResult(
+        uri: compactUri,
+        includesAllExpenses: totalExpenses == 0,
+        includedExpenseCount: 0,
+        totalExpenseCount: totalExpenses,
+      );
+    }
+
     final fullUri = encodeFullUri(snapshot);
     if (fullUri.length <= maxLength) {
       return InviteQrEncodingResult(
@@ -423,6 +448,7 @@ class TripInviteCodec {
       final rawUri = linkMatch.group(0)!;
       final uri = Uri.tryParse(rawUri);
       if (uri != null) {
+        final hostParam = uri.queryParameters['host']?.trim();
         final payloadParam = uri.queryParameters['p'];
         if (payloadParam != null && payloadParam.isNotEmpty) {
           final snapshot = decodeCompressedPayload(payloadParam);
@@ -430,6 +456,9 @@ class TripInviteCodec {
             return ParsedInviteInput(
               inviteCode: snapshot.inviteCode,
               snapshot: snapshot,
+              lanHost: (hostParam != null && hostParam.isNotEmpty)
+                  ? hostParam
+                  : null,
               rawTokenOrCode: rawUri,
             );
           }
@@ -440,11 +469,28 @@ class TripInviteCodec {
           if (normalized != null) {
             return ParsedInviteInput(
               inviteCode: normalized,
+              lanHost: (hostParam != null && hostParam.isNotEmpty)
+                  ? hostParam
+                  : null,
               rawTokenOrCode: rawUri,
             );
           }
         }
       }
+    }
+
+    // 1b. Look for local Wi-Fi / Hotspot URL (`http://192.168.x.x:PORT/join`)
+    final lanMatch = _lanHttpPattern.firstMatch(trimmed);
+    if (lanMatch != null) {
+      final hostPort = lanMatch.group(1)!;
+      final codeHint = _codeInTextPattern.firstMatch(trimmed)?.group(1);
+      final normalizedCode =
+          codeHint != null ? normalizeInviteCode(codeHint) : null;
+      return ParsedInviteInput(
+        inviteCode: normalizedCode ?? 'WIFI-01',
+        lanHost: hostPort,
+        rawTokenOrCode: lanMatch.group(0)!,
+      );
     }
 
     // 2. Look for `YEETRIP1:<base64url>` standalone token in pasted text
