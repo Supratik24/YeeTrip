@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/auth/auth_models.dart';
 import '../../../../core/auth/auth_providers.dart';
 import '../../../../core/money.dart';
+import '../../../../core/sync/local_share_server.dart';
 import '../../../../core/sync/remote_sync_repository.dart';
 import '../../../../core/sync/sync_providers.dart';
 import '../../../../core/sync/trip_invite_codec.dart';
@@ -41,6 +42,7 @@ class _JoinTripDialogState extends ConsumerState<JoinTripDialog> {
 
   RemoteTripSnapshot? _embeddedSnapshot;
   String? _embeddedCode;
+  String? _lanHost;
 
   @override
   void initState() {
@@ -70,12 +72,15 @@ class _JoinTripDialogState extends ConsumerState<JoinTripDialog> {
     final parsed = TripInviteCodec.extract(rawInput);
     if (parsed != null) {
       setState(() {
-        _controller.text = parsed.inviteCode;
+        _controller.text = parsed.hasLanHost && !parsed.hasEmbeddedSnapshot
+            ? 'http://${parsed.lanHost}/join'
+            : parsed.inviteCode;
         _controller.selection = TextSelection.collapsed(
           offset: _controller.text.length,
         );
         _embeddedSnapshot = parsed.snapshot;
         _embeddedCode = parsed.hasEmbeddedSnapshot ? parsed.inviteCode : null;
+        _lanHost = parsed.lanHost;
         _errorMessage = null;
       });
     } else {
@@ -86,6 +91,7 @@ class _JoinTripDialogState extends ConsumerState<JoinTripDialog> {
         );
         _embeddedSnapshot = null;
         _embeddedCode = null;
+        _lanHost = null;
         _errorMessage = null;
       });
     }
@@ -93,24 +99,28 @@ class _JoinTripDialogState extends ConsumerState<JoinTripDialog> {
 
   void _onCodeFieldChanged(String value) {
     final parsed = TripInviteCodec.extract(value);
-    if (parsed != null && parsed.hasEmbeddedSnapshot) {
+    if (parsed != null && (parsed.hasEmbeddedSnapshot || parsed.hasLanHost)) {
       setState(() {
         _embeddedSnapshot = parsed.snapshot;
-        _embeddedCode = parsed.inviteCode;
-        _controller.text = parsed.inviteCode;
-        _controller.selection = TextSelection.collapsed(
-          offset: _controller.text.length,
-        );
+        _embeddedCode = parsed.hasEmbeddedSnapshot ? parsed.inviteCode : null;
+        _lanHost = parsed.lanHost;
+        if (parsed.hasEmbeddedSnapshot) {
+          _controller.text = parsed.inviteCode;
+          _controller.selection = TextSelection.collapsed(
+            offset: _controller.text.length,
+          );
+        }
         _errorMessage = null;
       });
       return;
     }
 
-    if (_embeddedSnapshot != null &&
+    if ((_embeddedSnapshot != null || _lanHost != null) &&
         TripInviteCodec.normalizeInviteCode(value) != _embeddedCode) {
       setState(() {
         _embeddedSnapshot = null;
         _embeddedCode = null;
+        _lanHost = null;
       });
     } else if (_errorMessage != null) {
       setState(() => _errorMessage = null);
@@ -278,10 +288,11 @@ class _JoinTripDialogState extends ConsumerState<JoinTripDialog> {
     }
 
     final parsed = TripInviteCodec.extract(rawInput);
-    final snapshot = _embeddedSnapshot ?? parsed?.snapshot;
+    var snapshot = _embeddedSnapshot ?? parsed?.snapshot;
+    final lanHost = _lanHost ?? parsed?.lanHost;
     final code = snapshot?.inviteCode ?? parsed?.inviteCode;
 
-    if (code == null) {
+    if (code == null && lanHost == null) {
       setState(() => _errorMessage = 'Code must be in ABC-123 format');
       return;
     }
@@ -300,6 +311,10 @@ class _JoinTripDialogState extends ConsumerState<JoinTripDialog> {
       final engine = ref.read(syncEngineProvider);
       final currentUser = ref.read(currentUserProvider);
 
+      if (snapshot == null && lanHost != null) {
+        snapshot = await LocalShareServer.fetchFromHost(lanHost);
+      }
+
       final TripWithDetails trip;
       if (snapshot != null) {
         trip = await engine.joinFromSnapshot(
@@ -308,7 +323,7 @@ class _JoinTripDialogState extends ConsumerState<JoinTripDialog> {
           joiningTravelerUpi: upi,
         );
       } else {
-        trip = await engine.joinTripByCode(code);
+        trip = await engine.joinTripByCode(code!);
         if (currentUser != null) {
           await engine.ensureJoiningTraveler(
             tripId: trip.id,
@@ -382,7 +397,7 @@ class _JoinTripDialogState extends ConsumerState<JoinTripDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Enter a 6-character invite code, paste a YeeTrip Invite Link, or scan your friend\'s QR code.',
+              'Enter a 6-character code, paste a Wi-Fi link / invite token, or scan your friend\'s QR code.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -395,8 +410,8 @@ class _JoinTripDialogState extends ConsumerState<JoinTripDialog> {
               textCapitalization: TextCapitalization.characters,
               onChanged: _onCodeFieldChanged,
               decoration: InputDecoration(
-                labelText: 'Invite Code or Link *',
-                hintText: 'GOA-782 or yeetrip://join?...',
+                labelText: 'Invite Code / Wi-Fi Link *',
+                hintText: 'GOA-782 or http://192.168...',
                 errorText: _errorMessage,
                 errorMaxLines: 4,
                 prefixIcon: const Icon(Icons.key),
@@ -457,6 +472,38 @@ class _JoinTripDialogState extends ConsumerState<JoinTripDialog> {
                         style: TextStyle(
                           fontSize: 12,
                           color: Colors.green.shade900,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ] else if (_lanHost != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                key: const Key('lan_invite_preview'),
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.blue.shade50,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.blue.shade200),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.wifi_tethering,
+                      color: Colors.blue.shade700,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Connected to friend on Wi-Fi ($_lanHost). Tap Join Trip below!',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.blue.shade900,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
