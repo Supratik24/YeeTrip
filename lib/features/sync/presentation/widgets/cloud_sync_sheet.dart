@@ -14,8 +14,9 @@ import '../../../../core/sync/sync_room_storage.dart';
 import '../../../../core/sync/trip_invite_codec.dart';
 import '../../../trips/domain/trip_model.dart';
 
-/// Modal bottom sheet for viewing and managing a trip's cloud sync room,
-/// portable QR / invite link sharing, and instant sync.
+/// Modal bottom sheet for viewing and managing a trip's collaboration room:
+/// compact QR code, clickable Wi-Fi/Hotspot link, clean `.json` invite file
+/// sharing, and optional live cloud server sync.
 class CloudSyncSheet extends ConsumerStatefulWidget {
   final TripWithDetails trip;
 
@@ -31,6 +32,8 @@ class CloudSyncSheet extends ConsumerStatefulWidget {
 class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
   bool _isEnabling = false;
   bool _isSyncing = false;
+  bool _includeExpensesInQr = false;
+  bool _wifiBusy = false;
   String? _syncMessage;
   RemoteTripSnapshot? _hydratedSnapshot;
   String? _hydratedCode;
@@ -150,32 +153,75 @@ class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
     }
   }
 
-  void _copyInviteCode(String code) {
-    Clipboard.setData(ClipboardData(text: code));
+  Future<void> _toggleWifiShare(
+    bool enable,
+    RemoteTripSnapshot snapshot,
+  ) async {
+    setState(() => _wifiBusy = true);
+    try {
+      final wifiServer = ref.read(localShareServerProvider);
+      if (enable) {
+        final url = await wifiServer.start(snapshot);
+        if (url == null && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Connect to Wi-Fi or turn on mobile Hotspot first.',
+              ),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      } else {
+        await wifiServer.stop();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not start Wi-Fi share: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _wifiBusy = false);
+    }
+  }
+
+  void _copyText(String text, String message) {
+    Clipboard.setData(ClipboardData(text: text));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Invite code "$code" copied to clipboard!'),
+        content: Text(message),
         behavior: SnackBarBehavior.floating,
       ),
     );
   }
 
-  void _copyInviteLink(RemoteTripSnapshot snapshot) {
-    final token = TripInviteCodec.encodeToken(snapshot);
-    Clipboard.setData(ClipboardData(text: token));
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Offline invite token copied! Friends can tap Join Trip -> Paste Link.'),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-  }
+  Future<void> _shareInvite(String code, RemoteTripSnapshot snapshot) async {
+    final wifiServer = ref.read(localShareServerProvider);
+    final wifiUrl =
+        (wifiServer.isRunning && wifiServer.activeTripId == widget.trip.id)
+            ? wifiServer.clickableJoinUrl
+            : null;
 
-  Future<void> _shareInviteCode(String code, RemoteTripSnapshot snapshot) async {
+    if (wifiUrl != null) {
+      await SharePlus.instance.share(
+        ShareParams(
+          subject: 'Join "${widget.trip.name}" on YeeTrip',
+          text: 'Join our trip "${widget.trip.name}" on YeeTrip!\n'
+              'Tap on same Wi-Fi/Hotspot: $wifiUrl\n'
+              'Invite Code: $code',
+        ),
+      );
+      return;
+    }
+
     await _shareInviteFile(code, snapshot);
   }
 
-  Future<void> _shareInviteFile(String code, RemoteTripSnapshot snapshot) async {
+  Future<void> _shareInviteFile(
+    String code,
+    RemoteTripSnapshot snapshot,
+  ) async {
     final token = TripInviteCodec.encodeToken(snapshot);
     final bytes = Uint8List.fromList(utf8.encode(token));
     final sanitized =
@@ -185,14 +231,14 @@ class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
         files: [
           XFile.fromData(
             bytes,
-            mimeType: 'application/x-yeetrip',
-            name: 'YeeTrip_$sanitized.yeetrip',
+            mimeType: 'application/json',
+            name: 'YeeTrip_$sanitized.json',
           ),
         ],
         subject: 'Join "${widget.trip.name}" on YeeTrip',
         text: 'Join our trip "${widget.trip.name}" on YeeTrip!\n'
             'Invite Code: $code\n\n'
-            'Tap the attached .yeetrip file (or open YeeTrip -> Join Trip -> Import File).',
+            'Download the attached file and pick it in YeeTrip -> Join Trip -> Import File.',
       ),
     );
   }
@@ -212,7 +258,7 @@ class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Optional: connect a Firebase Realtime Database URL so short 6-character codes (like GOA-782) sync live over the internet.\n\nLeave blank to use offline QR codes & Invite Links.',
+                'Optional: connect a Firebase Realtime Database URL so short 6-character codes (like GOA-782) sync live anywhere over mobile data.\n\nLeave blank for offline QR / Wi-Fi / file sharing.',
                 style: TextStyle(fontSize: 12.5),
               ),
               const SizedBox(height: 12),
@@ -283,6 +329,7 @@ class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
     final theme = Theme.of(context);
     final roomAsync = ref.watch(tripSyncRoomProvider(widget.trip.id));
     final cloudConfig = ref.watch(cloudBackendConfigProvider);
+    final wifiServer = ref.watch(localShareServerProvider);
     final room = roomAsync.value;
 
     if (room != null) {
@@ -290,8 +337,15 @@ class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
     }
 
     final snapshot = room != null ? _activeSnapshot(room.inviteCode) : null;
-    final qrResult =
-        snapshot != null ? TripInviteCodec.encodeQrUri(snapshot) : null;
+    final qrResult = snapshot != null
+        ? TripInviteCodec.encodeQrUri(
+            snapshot,
+            includeExpenses: _includeExpensesInQr,
+          )
+        : null;
+    final isWifiActiveForThisTrip =
+        wifiServer.isRunning && wifiServer.activeTripId == widget.trip.id;
+    final wifiUrl = isWifiActiveForThisTrip ? wifiServer.clickableJoinUrl : null;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
@@ -363,7 +417,6 @@ class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
             const SizedBox(height: 20),
 
             if (room == null) ...[
-              // Not shared yet state
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
@@ -396,7 +449,7 @@ class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'This trip is saved on this device. Enable collaboration to get a scannable QR Code, shareable Invite Link, and 6-character Invite Code that friends can join instantly.',
+                      'Enable collaboration to generate a compact QR Code, clickable Same-Wi-Fi Link, and shareable invite file.',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -425,7 +478,7 @@ class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
                 ),
               ),
             ] else ...[
-              // Already shared: Invite Code & Portable QR Card
+              // Invite Code & Compact QR Card
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
@@ -465,26 +518,20 @@ class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
                           key: const Key('copy_invite_code_btn'),
                           icon: const Icon(Icons.copy, size: 20),
                           tooltip: 'Copy Code',
-                          onPressed: () => _copyInviteCode(room.inviteCode),
+                          onPressed: () => _copyText(
+                            room.inviteCode,
+                            'Invite code "${room.inviteCode}" copied!',
+                          ),
                         ),
                         const SizedBox(width: 6),
                         IconButton.filled(
                           key: const Key('share_invite_code_btn'),
                           icon: const Icon(Icons.share, size: 20),
-                          tooltip: 'Share Invite Link',
+                          tooltip: 'Share Invite',
                           onPressed: () =>
-                              _shareInviteCode(room.inviteCode, snapshot!),
+                              _shareInvite(room.inviteCode, snapshot!),
                         ),
                       ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      cloudConfig.isConfigured
-                          ? 'Cloud Server connected: friends can enter the 6-character code OR scan the QR below.'
-                          : 'Share the .yeetrip file or scan the QR below — works on any phone even offline without unclickable chat links.',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
                     ),
                     const SizedBox(height: 10),
                     Wrap(
@@ -494,15 +541,18 @@ class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
                         ActionChip(
                           key: const Key('share_invite_file_btn'),
                           avatar: const Icon(Icons.attach_file, size: 16),
-                          label: const Text('Send .yeetrip File'),
+                          label: const Text('Send Invite File'),
                           onPressed: () =>
                               _shareInviteFile(room.inviteCode, snapshot!),
                         ),
                         ActionChip(
                           key: const Key('copy_invite_link_btn'),
                           avatar: const Icon(Icons.content_copy, size: 16),
-                          label: const Text('Copy Invite Token'),
-                          onPressed: () => _copyInviteLink(snapshot!),
+                          label: const Text('Copy Token'),
+                          onPressed: () => _copyText(
+                            TripInviteCodec.encodeToken(snapshot!),
+                            'Offline token copied! Friend taps Join Trip -> Paste Link.',
+                          ),
                         ),
                       ],
                     ),
@@ -521,7 +571,7 @@ class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
                         child: QrImageView(
                           data: qrResult!.uri,
                           version: QrVersions.auto,
-                          size: 168,
+                          size: 164,
                           backgroundColor: Colors.white,
                           eyeStyle: const QrEyeStyle(
                             eyeShape: QrEyeShape.square,
@@ -537,23 +587,107 @@ class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
                     const SizedBox(height: 6),
                     Center(
                       child: Text(
-                        qrResult.includesAllExpenses
-                            ? 'Friends can scan this QR from Join Trip'
-                            : 'QR includes trip + latest ${qrResult.includedExpenseCount}/${qrResult.totalExpenseCount} expenses (use Link/File for all)',
+                        _includeExpensesInQr
+                            ? 'Friends scan this QR in YeeTrip -> Join Trip (${qrResult.includedExpenseCount} expenses)'
+                            : 'Friends scan this compact QR in YeeTrip -> Join Trip',
                         textAlign: TextAlign.center,
                         style: theme.textTheme.labelSmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
                     ),
+                    if (snapshot!.expenses.isNotEmpty)
+                      SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        title: const Text(
+                          'Include expenses inside QR',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        subtitle: const Text(
+                          'Off keeps QR crisp & fast to scan',
+                          style: TextStyle(fontSize: 11),
+                        ),
+                        value: _includeExpensesInQr,
+                        onChanged: (v) =>
+                            setState(() => _includeExpensesInQr = v),
+                      ),
                   ],
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
+
+              // Same Wi-Fi / Hotspot Short Clickable Link Card
+              Material(
+                key: const Key('wifi_share_card'),
+                color: theme.colorScheme.surfaceContainerHighest
+                    .withValues(alpha: 0.45),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(color: theme.colorScheme.outlineVariant),
+                ),
+                child: Column(
+                  children: [
+                    SwitchListTile.adaptive(
+                      key: const Key('toggle_wifi_share_btn'),
+                      secondary: Icon(
+                        Icons.wifi_tethering,
+                        color: isWifiActiveForThisTrip
+                            ? Colors.green.shade600
+                            : theme.colorScheme.primary,
+                      ),
+                      title: const Text(
+                        'Short Clickable Wi-Fi / Hotspot Link',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: Text(
+                        wifiUrl ??
+                            'Creates a ~30-char clickable http:// link for friends on the same Wi-Fi/Hotspot',
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
+                      value: isWifiActiveForThisTrip,
+                      onChanged: _wifiBusy
+                          ? null
+                          : (enable) => _toggleWifiShare(enable, snapshot),
+                    ),
+                    if (wifiUrl != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: SelectableText(
+                                wifiUrl,
+                                style: TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontWeight: FontWeight.bold,
+                                  color: theme.colorScheme.primary,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                            ),
+                            TextButton.icon(
+                              onPressed: () => _copyText(
+                                wifiUrl,
+                                'Short clickable Wi-Fi link copied!',
+                              ),
+                              icon: const Icon(Icons.copy, size: 16),
+                              label: const Text('Copy'),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
 
               // Sync Status Indicator
               _buildSyncStatusBadge(context, room),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
 
               // Sync Now Button
               SizedBox(
