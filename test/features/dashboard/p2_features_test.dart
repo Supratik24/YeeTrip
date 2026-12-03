@@ -208,7 +208,26 @@ void main() {
         longitude: 73.7366,
         createdAt: tripStart,
       );
+      expect(place.hasExactCoordinates, isTrue);
       expect(place.googleMapsUri.toString(), contains('query=15.605400%2C73.736600'));
+
+      final nameOnlyPlace = TripPlaceModel(
+        id: 'pl-2',
+        tripId: 'trip-p2',
+        name: 'Baga Beach',
+        addressNote: 'North Goa',
+        createdAt: tripStart,
+      );
+      expect(nameOnlyPlace.hasExactCoordinates, isFalse);
+      expect(
+        nameOnlyPlace.buildGoogleMapsUri(destinationHint: 'Goa').toString(),
+        contains('Baga+Beach'),
+      );
+      expect(
+        TripPlaceModel.buildRouteUri([nameOnlyPlace, place], destinationHint: 'Goa')
+            .toString(),
+        contains('/maps/dir/'),
+      );
     });
 
     testWidgets('TripPlacesScreen renders offline cluster preview & pin cards',
