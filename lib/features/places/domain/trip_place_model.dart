@@ -105,35 +105,78 @@ class TripPlaceModel {
     );
   }
 
-  /// Backward-compatible Google Maps URI getter.
+  /// Backward-compatible Google Maps URI getter (opens location pin/search).
   Uri get googleMapsUri => buildGoogleMapsUri();
 
-  /// Builds a multi-stop Google Maps directions URI for [places].
+  /// Builds a turn-by-turn Google Maps Directions URI from the user's live
+  /// GPS location straight to this stop (`travelmode=driving`).
+  Uri buildNavigationUri({String? destinationHint}) {
+    final dest = _stopQueryString(this, destinationHint: destinationHint);
+    return Uri.https(
+      'www.google.com',
+      '/maps/dir/',
+      {
+        'api': '1',
+        'destination': dest,
+        'travelmode': 'driving',
+      },
+    );
+  }
+
+  static String _stopQueryString(
+    TripPlaceModel p, {
+    String? destinationHint,
+  }) {
+    if (p.hasExactCoordinates) {
+      return '${p.latitude.toStringAsFixed(6)},${p.longitude.toStringAsFixed(6)}';
+    }
+    final hint = (p.addressNote != null && p.addressNote!.trim().isNotEmpty)
+        ? p.addressNote!.trim()
+        : (destinationHint?.trim() ?? '');
+    return hint.isNotEmpty ? '${p.name.trim()}, $hint' : p.name.trim();
+  }
+
+  /// Builds a multi-stop Google Maps directions URI preserving exact stop order
+  /// `1 -> 2 -> 3 -> 4`.
+  ///
+  /// When [startFromCurrentLocation] is `true`, Google Maps routes from the
+  /// user's live GPS location through all stops in order (`1 -> ... -> N`),
+  /// enabling 1-tap turn-by-turn "Start" navigation.
   static Uri? buildRouteUri(
     List<TripPlaceModel> places, {
     String? destinationHint,
+    bool startFromCurrentLocation = false,
   }) {
     if (places.isEmpty) return null;
     if (places.length == 1) {
-      return places.first.buildGoogleMapsUri(destinationHint: destinationHint);
+      return places.first.buildNavigationUri(destinationHint: destinationHint);
     }
 
-    String stopQuery(TripPlaceModel p) {
-      if (p.hasExactCoordinates) {
-        return '${p.latitude.toStringAsFixed(6)},${p.longitude.toStringAsFixed(6)}';
-      }
-      final hint = (p.addressNote != null && p.addressNote!.trim().isNotEmpty)
-          ? p.addressNote!.trim()
-          : (destinationHint?.trim() ?? '');
-      return hint.isNotEmpty ? '${p.name.trim()}, $hint' : p.name.trim();
+    // Google Maps URL supports max 9 waypoints + destination (+ optional origin)
+    final allStops = places
+        .map((p) => _stopQueryString(p, destinationHint: destinationHint))
+        .toList();
+
+    if (startFromCurrentLocation) {
+      final capped = allStops.take(10).toList();
+      final params = <String, String>{
+        'api': '1',
+        'destination': capped.last,
+        if (capped.length > 1)
+          'waypoints': capped.sublist(0, capped.length - 1).join('|'),
+        'travelmode': 'driving',
+      };
+      return Uri.https('www.google.com', '/maps/dir/', params);
     }
 
-    final stops = places.map(stopQuery).toList();
+    final capped = allStops.take(11).toList();
     final params = <String, String>{
       'api': '1',
-      'origin': stops.first,
-      'destination': stops.last,
-      if (stops.length > 2) 'waypoints': stops.sublist(1, stops.length - 1).join('|'),
+      'origin': capped.first,
+      'destination': capped.last,
+      if (capped.length > 2)
+        'waypoints': capped.sublist(1, capped.length - 1).join('|'),
+      'travelmode': 'driving',
     };
     return Uri.https('www.google.com', '/maps/dir/', params);
   }
