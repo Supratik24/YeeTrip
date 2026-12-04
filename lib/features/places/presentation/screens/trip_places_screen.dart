@@ -2,7 +2,9 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:latlong2/latlong.dart' hide Path;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/constants/categories.dart';
@@ -10,12 +12,10 @@ import '../../../../core/widgets/responsive_center.dart';
 import '../../../../data/providers.dart';
 import '../../../trips/domain/trip_model.dart';
 import '../../domain/trip_place_model.dart';
+import '../../services/cached_tile_provider.dart';
 import '../../services/place_lookup_service.dart';
 
-/// Screen for managing trip stops & visual route map ("Places & Route") by
-/// place name & area — no manual coordinates needed — featuring an interactive
-/// cartographic vector map, curved Bezier route trail, pin spotlight HUD,
-/// day-by-day timeline cards, OpenStreetMap search, and Google Maps directions.
+/// Interactive street-map & timeline planner for trip destinations ("Places & Route").
 class TripPlacesScreen extends ConsumerStatefulWidget {
   final String tripId;
 
@@ -29,33 +29,87 @@ class TripPlacesScreen extends ConsumerStatefulWidget {
 }
 
 class _TripPlacesScreenState extends ConsumerState<TripPlacesScreen> {
+  final MapController _mapController = MapController();
+
   String _filter = 'all'; // 'all', 'visited', 'planned'
   int? _selectedDay;
   String? _selectedPlaceId;
   bool _importingItinerary = false;
+  bool _locatingMissing = false;
+  bool _dropPinMode = false;
+  bool _mapExpanded = false;
+  bool _mapReady = false;
+  MapTileStyle? _styleOverride;
 
-  Future<void> _openInMaps(TripPlaceModel place, TripWithDetails trip) async {
+  String? _lastRouteKey;
+  RoadRouteResult? _roadRoute;
+  String? _lastCameraSignature;
+  LatLng? _destinationCenter;
+
+  @override
+  void dispose() {
+    _mapController.dispose();
+    super.dispose();
+  }
+
+  MapTileStyle _effectiveStyle(bool isDark) {
+    return _styleOverride ??
+        (isDark ? MapTileStyle.dark : MapTileStyle.voyager);
+  }
+
+  String? _effectiveCityHint(TripWithDetails trip) {
+    final dest = trip.destination?.trim();
+    if (dest != null && dest.isNotEmpty) return dest;
+    final name = trip.name.trim();
+    return name.isNotEmpty ? name : null;
+  }
+
+  (double lat, double lng)? _centroidBias(List<TripPlaceModel> allPlaces) {
+    final geo = allPlaces.where((p) => p.hasExactCoordinates).toList();
+    if (geo.isNotEmpty) {
+      double latSum = 0;
+      double lngSum = 0;
+      for (final p in geo) {
+        latSum += p.latitude;
+        lngSum += p.longitude;
+      }
+      return (latSum / geo.length, lngSum / geo.length);
+    }
+    if (_destinationCenter != null) {
+      return (_destinationCenter!.latitude, _destinationCenter!.longitude);
+    }
+    return null;
+  }
+
+  Future<void> _navigateToStop(
+    TripPlaceModel place,
+    TripWithDetails trip,
+  ) async {
+    final hint = _effectiveCityHint(trip);
     try {
       await launchUrl(
-        place.buildGoogleMapsUri(destinationHint: trip.destination),
+        place.buildNavigationUri(destinationHint: hint),
         mode: LaunchMode.externalApplication,
       );
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not open Maps for ${place.name}')),
+          SnackBar(content: Text('Could not start navigation for ${place.name}')),
         );
       }
     }
   }
 
-  Future<void> _openFullRoute(
+  Future<void> _openRouteInMaps(
     List<TripPlaceModel> places,
-    TripWithDetails trip,
-  ) async {
+    TripWithDetails trip, {
+    bool startFromCurrentLocation = true,
+  }) async {
+    final hint = _effectiveCityHint(trip);
     final uri = TripPlaceModel.buildRouteUri(
       places,
-      destinationHint: trip.destination,
+      destinationHint: hint,
+      startFromCurrentLocation: startFromCurrentLocation,
     );
     if (uri == null) return;
     try {
@@ -81,13 +135,110 @@ class _TripPlacesScreenState extends ConsumerState<TripPlacesScreen> {
     }
   }
 
-  Future<void> _showAddPlaceDialog(TripWithDetails trip) async {
+  void _syncMapEffects(
+    List<TripPlaceModel> mapPlaces,
+    TripWithDetails trip,
+  ) {
+    final geoStops = mapPlaces.where((p) => p.hasExactCoordinates).toList();
+    final routeKey = geoStops
+        .map(
+          (p) =>
+              '${p.id}:${p.latitude.toStringAsFixed(4)},${p.longitude.toStringAsFixed(4)}',
+        )
+        .join('|');
+
+    if (routeKey != _lastRouteKey) {
+      _lastRouteKey = routeKey;
+      if (geoStops.length >= 2) {
+        final waypoints =
+            geoStops.map((p) => LatLng(p.latitude, p.longitude)).toList();
+        PlaceLookupService.fetchRoadRoute(waypoints).then((res) {
+          if (mounted && _lastRouteKey == routeKey) {
+            setState(() => _roadRoute = res);
+          }
+        });
+      } else if (_roadRoute != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) setState(() => _roadRoute = null);
+        });
+      }
+    }
+
+    final cityHint = _effectiveCityHint(trip);
+    if (geoStops.isEmpty && _destinationCenter == null && cityHint != null) {
+      PlaceLookupService.geocodeBestMatch(cityHint).then((candidate) {
+        if (candidate != null && mounted && _destinationCenter == null) {
+          final center = LatLng(candidate.latitude, candidate.longitude);
+          setState(() => _destinationCenter = center);
+          if (_mapReady) {
+            _mapController.move(center, 11.5);
+          }
+        }
+      });
+    }
+
+    // Re-fit camera only when stop coordinate set or active Day/Filter changes,
+    // never fighting manual zoom/pan or visited toggles.
+    final cameraSig =
+        '${geoStops.map((p) => p.id).join(",")}::${_selectedDay ?? "all"}::$_filter';
+    if (_mapReady &&
+        cameraSig != _lastCameraSignature &&
+        geoStops.isNotEmpty) {
+      _lastCameraSignature = cameraSig;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _mapReady) {
+          _fitStopsOnCamera(geoStops);
+        }
+      });
+    }
+  }
+
+  void _fitStopsOnCamera(List<TripPlaceModel> geoStops) {
+    if (!_mapReady || geoStops.isEmpty) return;
+    if (geoStops.length == 1) {
+      _mapController.move(
+        LatLng(geoStops.first.latitude, geoStops.first.longitude),
+        13.5,
+      );
+      return;
+    }
+    final bounds = LatLngBounds.fromPoints(
+      geoStops.map((p) => LatLng(p.latitude, p.longitude)).toList(),
+    );
+    _mapController.fitCamera(
+      CameraFit.bounds(
+        bounds: bounds,
+        padding: const EdgeInsets.fromLTRB(44, 64, 44, 68),
+        maxZoom: 14.5,
+      ),
+    );
+  }
+
+  void _selectAndFocusPlace(TripPlaceModel place) {
+    setState(() => _selectedPlaceId = place.id);
+    if (_mapReady && place.hasExactCoordinates) {
+      _mapController.move(
+        LatLng(place.latitude, place.longitude),
+        max(_mapController.camera.zoom, 13.5),
+      );
+    }
+  }
+
+  Future<void> _onMapPinDropped(
+    TripWithDetails trip,
+    LatLng point,
+    List<TripPlaceModel> allPlaces,
+  ) async {
+    setState(() => _dropPinMode = false);
+
     final result = await showDialog<_NewPlaceInput>(
       context: context,
       builder: (_) => _AddPlaceDialog(
         daysCount: max(1, trip.days),
-        defaultArea: trip.destination,
+        defaultArea: _effectiveCityHint(trip),
         initialDay: _selectedDay ?? 1,
+        initialLatLng: point,
+        biasLatLng: _centroidBias(allPlaces),
       ),
     );
     if (result == null) return;
@@ -107,6 +258,109 @@ class _TripPlacesScreenState extends ConsumerState<TripPlacesScreen> {
     }
   }
 
+  Future<void> _showAddPlaceDialog(
+    TripWithDetails trip,
+    List<TripPlaceModel> allPlaces,
+  ) async {
+    final result = await showDialog<_NewPlaceInput>(
+      context: context,
+      builder: (_) => _AddPlaceDialog(
+        daysCount: max(1, trip.days),
+        defaultArea: _effectiveCityHint(trip),
+        initialDay: _selectedDay ?? 1,
+        biasLatLng: _centroidBias(allPlaces),
+      ),
+    );
+    if (result == null) return;
+
+    final id = await ref.read(tripPlaceRepositoryProvider).addPlace(
+          tripId: trip.id,
+          name: result.name,
+          latitude: result.latitude,
+          longitude: result.longitude,
+          category: result.category,
+          dayNumber: result.dayNumber,
+          addressNote: result.note,
+          visited: result.visited,
+        );
+    if (mounted) {
+      setState(() => _selectedPlaceId = id);
+      if (result.latitude == 0.0 && result.longitude == 0.0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Added "${result.name}". Tap "Locate" when online to pin it on the map.',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _locateMissingStops(
+    TripWithDetails trip,
+    List<TripPlaceModel> allPlaces,
+  ) async {
+    final unpinned = allPlaces.where((p) => !p.hasExactCoordinates).toList();
+    if (unpinned.isEmpty) return;
+
+    setState(() => _locatingMissing = true);
+    final hint = _effectiveCityHint(trip);
+    var bias = _centroidBias(allPlaces);
+    int resolved = 0;
+
+    try {
+      final repo = ref.read(tripPlaceRepositoryProvider);
+      for (final place in unpinned) {
+        final match = await PlaceLookupService.geocodeBestMatch(
+          place.name,
+          areaHint: place.addressNote,
+          destinationHint: hint,
+          biasLat: bias?.$1,
+          biasLon: bias?.$2,
+        ).timeout(const Duration(seconds: 5));
+        if (match != null) {
+          await repo.updatePlaceCoordinates(
+            placeId: place.id,
+            latitude: match.latitude,
+            longitude: match.longitude,
+            addressNote: (place.addressNote == null ||
+                    place.addressNote!.trim().isEmpty)
+                ? match.areaSummary
+                : null,
+          );
+          bias ??= (match.latitude, match.longitude);
+          resolved++;
+        }
+      }
+
+      if (mounted) {
+        _lastCameraSignature = null; // Allow fitting newly located stops
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              resolved > 0
+                  ? 'Pinned $resolved stop(s) onto the street map!'
+                  : 'Could not reach OpenStreetMap right now. Check internet or drop a pin directly on the map.',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Location lookup timed out (check connection).'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _locatingMissing = false);
+    }
+  }
+
   Future<void> _importFromItinerary(
     TripWithDetails trip,
     List<TripPlaceModel> existingPlaces,
@@ -115,29 +369,45 @@ class _TripPlacesScreenState extends ConsumerState<TripPlacesScreen> {
     try {
       final items =
           await ref.read(itineraryRepositoryProvider).getItinerary(trip.id);
-      final existingNames = existingPlaces
-          .map((p) => p.name.trim().toLowerCase())
-          .toSet();
+      final existingNames =
+          existingPlaces.map((p) => p.name.trim().toLowerCase()).toSet();
       final placeRepo = ref.read(tripPlaceRepositoryProvider);
+      final hint = _effectiveCityHint(trip);
+      var bias = _centroidBias(existingPlaces);
 
       int added = 0;
       for (final item in items) {
         final rawLoc = item.location?.trim();
-        final placeName = (rawLoc != null && rawLoc.isNotEmpty)
-            ? rawLoc
-            : item.title.trim();
+        final placeName =
+            (rawLoc != null && rawLoc.isNotEmpty) ? rawLoc : item.title.trim();
         if (placeName.isEmpty ||
             existingNames.contains(placeName.toLowerCase())) {
           continue;
         }
         existingNames.add(placeName.toLowerCase());
 
+        double lat = 0.0;
+        double lng = 0.0;
+        try {
+          final match = await PlaceLookupService.geocodeBestMatch(
+            placeName,
+            destinationHint: hint,
+            biasLat: bias?.$1,
+            biasLon: bias?.$2,
+          ).timeout(const Duration(seconds: 4));
+          if (match != null) {
+            lat = match.latitude;
+            lng = match.longitude;
+            bias ??= (lat, lng);
+          }
+        } catch (_) {}
+
         final mappedCat = _mapTripCategoryToPin(item.category);
         await placeRepo.addPlace(
           tripId: trip.id,
           name: placeName,
-          latitude: 0.0,
-          longitude: 0.0,
+          latitude: lat,
+          longitude: lng,
           category: mappedCat,
           dayNumber: item.dayNumber,
           addressNote: rawLoc != null && rawLoc.isNotEmpty
@@ -221,6 +491,8 @@ class _TripPlacesScreenState extends ConsumerState<TripPlacesScreen> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
+    final mapStyle = _effectiveStyle(isDark);
+    final screenH = MediaQuery.sizeOf(context).height;
 
     return tripAsync.when(
       loading: () => const Scaffold(
@@ -249,6 +521,12 @@ class _TripPlacesScreenState extends ConsumerState<TripPlacesScreen> {
         }).toList();
 
         final mapPlaces = visiblePlaces.isNotEmpty ? visiblePlaces : allPlaces;
+        final geoStops = mapPlaces.where((p) => p.hasExactCoordinates).toList();
+        final unpinnedCount =
+            allPlaces.where((p) => !p.hasExactCoordinates).length;
+
+        _syncMapEffects(mapPlaces, trip);
+
         final selectedPlace = mapPlaces.isNotEmpty
             ? mapPlaces.cast<TripPlaceModel?>().firstWhere(
                   (p) => p?.id == _selectedPlaceId,
@@ -258,10 +536,52 @@ class _TripPlacesScreenState extends ConsumerState<TripPlacesScreen> {
 
         final visitedCount = allPlaces.where((p) => p.visited).length;
 
+        final LatLng fallbackCenter = geoStops.isNotEmpty
+            ? LatLng(geoStops.first.latitude, geoStops.first.longitude)
+            : (_destinationCenter ?? const LatLng(20.5937, 78.9629));
+        final double fallbackZoom = geoStops.isNotEmpty
+            ? 13.0
+            : (_destinationCenter != null ? 11.5 : 4.6);
+
+        final List<LatLng> routePolylinePoints = _roadRoute != null
+            ? _roadRoute!.points
+            : geoStops.map((p) => LatLng(p.latitude, p.longitude)).toList();
+
+        final double mapHeight = _mapExpanded
+            ? min(400.0, screenH * 0.50)
+            : min(245.0, screenH * 0.34);
+
         return Scaffold(
           appBar: AppBar(
-            title: Text('${trip.name} • Route Map'),
+            title: Text('${trip.name} • Map & Stops'),
             actions: [
+              PopupMenuButton<MapTileStyle>(
+                key: const Key('map_style_menu_btn'),
+                tooltip: 'Map style',
+                icon: const Icon(Icons.layers_outlined),
+                initialValue: mapStyle,
+                onSelected: (style) => setState(() => _styleOverride = style),
+                itemBuilder: (_) => MapTileStyle.values
+                    .map(
+                      (s) => PopupMenuItem(
+                        value: s,
+                        child: Row(
+                          children: [
+                            Icon(
+                              s == mapStyle
+                                  ? Icons.radio_button_checked
+                                  : Icons.radio_button_off,
+                              size: 18,
+                              color: colorScheme.primary,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(s.label),
+                          ],
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
               IconButton(
                 key: const Key('import_itinerary_places_btn'),
                 tooltip: 'Sync from Itinerary',
@@ -280,7 +600,7 @@ class _TripPlacesScreenState extends ConsumerState<TripPlacesScreen> {
           ),
           floatingActionButton: FloatingActionButton.extended(
             key: const Key('add_place_pin_fab'),
-            onPressed: () => _showAddPlaceDialog(trip),
+            onPressed: () => _showAddPlaceDialog(trip, allPlaces),
             icon: const Icon(Icons.add_location_alt_rounded),
             label: const Text('Add stop'),
           ),
@@ -307,21 +627,21 @@ class _TripPlacesScreenState extends ConsumerState<TripPlacesScreen> {
                               ),
                             ),
                             child: Icon(
-                              Icons.explore_rounded,
+                              Icons.map_rounded,
                               size: 46,
                               color: colorScheme.primary,
                             ),
                           ),
                           const SizedBox(height: 16),
                           Text(
-                            'Map your trip stops',
+                            'Pin places on the street map',
                             style: theme.textTheme.titleLarge?.copyWith(
                               fontWeight: FontWeight.bold,
                             ),
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            'Add beaches, cafes, stays, or viewpoints just by typing their name — or pull them straight from your Itinerary.',
+                            'Add beaches, cafes, stays, or viewpoints in visit order (1, 2, 3...) — YeeTrip pins them on the street map and opens full GPS turn-by-turn navigation.',
                             textAlign: TextAlign.center,
                             style: theme.textTheme.bodyMedium?.copyWith(
                               color: colorScheme.onSurfaceVariant,
@@ -329,7 +649,8 @@ class _TripPlacesScreenState extends ConsumerState<TripPlacesScreen> {
                           ),
                           const SizedBox(height: 20),
                           FilledButton.icon(
-                            onPressed: () => _showAddPlaceDialog(trip),
+                            onPressed: () =>
+                                _showAddPlaceDialog(trip, allPlaces),
                             icon: const Icon(Icons.add_location_alt_rounded),
                             label: const Text('Add first stop'),
                           ),
@@ -345,220 +666,868 @@ class _TripPlacesScreenState extends ConsumerState<TripPlacesScreen> {
                       ),
                     ),
                   )
-                : ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 92),
+                : Column(
                     children: [
-                      // Interactive Stylized Atlas Route Map Card
-                      Card(
-                        key: const Key('offline_places_map_preview'),
-                        clipBehavior: Clip.antiAlias,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(20),
-                          side: BorderSide(
-                            color: colorScheme.outlineVariant
-                                .withValues(alpha: 0.75),
+                      // Fixed Top Interactive Street Map (zero ListView scroll conflict!)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                        child: Card(
+                          key: const Key('offline_places_map_preview'),
+                          margin: EdgeInsets.zero,
+                          clipBehavior: Clip.antiAlias,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(18),
+                            side: BorderSide(
+                              color: colorScheme.outlineVariant
+                                  .withValues(alpha: 0.75),
+                            ),
                           ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            SizedBox(
-                              height: 230,
-                              width: double.infinity,
-                              child: LayoutBuilder(
-                                builder: (context, constraints) {
-                                  final canvasSize = Size(
-                                    constraints.maxWidth,
-                                    constraints.maxHeight,
-                                  );
-                                  final layoutPoints = _computePinLayout(
-                                    canvasSize,
-                                    mapPlaces,
-                                  );
-
-                                  return GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTapUp: (details) {
-                                      final tapped = _hitTestPin(
-                                        details.localPosition,
-                                        layoutPoints,
-                                        mapPlaces,
-                                      );
-                                      if (tapped != null) {
-                                        setState(
-                                          () => _selectedPlaceId = tapped.id,
-                                        );
-                                      }
-                                    },
-                                    child: Stack(
-                                      fit: StackFit.expand,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 220),
+                                curve: Curves.easeOutCubic,
+                                height: mapHeight,
+                                width: double.infinity,
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    FlutterMap(
+                                      mapController: _mapController,
+                                      options: MapOptions(
+                                        backgroundColor: isDark
+                                            ? const Color(0xFF0B192C)
+                                            : const Color(0xFFEAF2EE),
+                                        initialCenter: fallbackCenter,
+                                        initialZoom: fallbackZoom,
+                                        initialCameraFit: geoStops.length >= 2
+                                            ? CameraFit.bounds(
+                                                bounds: LatLngBounds.fromPoints(
+                                                  geoStops
+                                                      .map(
+                                                        (p) => LatLng(
+                                                          p.latitude,
+                                                          p.longitude,
+                                                        ),
+                                                      )
+                                                      .toList(),
+                                                ),
+                                                padding:
+                                                    const EdgeInsets.fromLTRB(
+                                                  44,
+                                                  64,
+                                                  44,
+                                                  68,
+                                                ),
+                                                maxZoom: 14.5,
+                                              )
+                                            : null,
+                                        interactionOptions:
+                                            const InteractionOptions(
+                                          flags: InteractiveFlag.all &
+                                              ~InteractiveFlag.rotate,
+                                        ),
+                                        onMapReady: () {
+                                          _mapReady = true;
+                                          if (geoStops.isNotEmpty) {
+                                            _fitStopsOnCamera(geoStops);
+                                          }
+                                        },
+                                        onTap: (_, latLng) {
+                                          if (_dropPinMode) {
+                                            _onMapPinDropped(
+                                              trip,
+                                              latLng,
+                                              allPlaces,
+                                            );
+                                          }
+                                        },
+                                        onLongPress: (_, latLng) =>
+                                            _onMapPinDropped(
+                                          trip,
+                                          latLng,
+                                          allPlaces,
+                                        ),
+                                      ),
                                       children: [
-                                        CustomPaint(
-                                          painter: _OfflinePinClusterPainter(
-                                            places: mapPlaces,
-                                            positions: layoutPoints,
-                                            selectedPlaceId: selectedPlace?.id,
-                                            isDark: isDark,
-                                            primaryColor: colorScheme.primary,
-                                            visitedColor:
-                                                const Color(0xFF059669),
-                                            plannedColor:
-                                                const Color(0xFFD97706),
-                                            onPinTextColor: Colors.white,
-                                            labelBgColor: isDark
-                                                ? const Color(0xE60F172A)
-                                                : const Color(0xEBFFFFFF),
-                                            labelTextColor:
-                                                colorScheme.onSurface,
+                                        TileLayer(
+                                          urlTemplate: mapStyle.urlTemplate,
+                                          subdomains: mapStyle.subdomains,
+                                          userAgentPackageName:
+                                              'com.yeetrip.yeetrip',
+                                          tileProvider: CachedMapTileProvider(
+                                            style: mapStyle,
+                                            headers: <String, String>{
+                                              'User-Agent':
+                                                  'YeeTripApp/1.0 (https://yeetrip.local)',
+                                            },
                                           ),
                                         ),
-                                        // Top HUD Overlay
-                                        Positioned(
-                                          top: 10,
-                                          left: 12,
-                                          right: 12,
-                                          child: Row(
+                                        if (routePolylinePoints.length >= 2)
+                                          PolylineLayer(
+                                            polylines: [
+                                              Polyline(
+                                                points: routePolylinePoints,
+                                                strokeWidth: _roadRoute != null
+                                                    ? 5.0
+                                                    : 3.2,
+                                                color: colorScheme.primary,
+                                                borderStrokeWidth: 2.0,
+                                                borderColor: Colors.white
+                                                    .withValues(alpha: 0.9),
+                                                pattern: _roadRoute != null
+                                                    ? const StrokePattern
+                                                        .solid()
+                                                    : const StrokePattern
+                                                        .dotted(
+                                                        spacingFactor: 2.0,
+                                                      ),
+                                              ),
+                                            ],
+                                          ),
+                                        MarkerLayer(
+                                          markers: List.generate(
+                                            geoStops.length,
+                                            (idx) {
+                                              final p = geoStops[idx];
+                                              final orderNum =
+                                                  mapPlaces.indexOf(p) + 1;
+                                              final isSelected =
+                                                  p.id == selectedPlace?.id;
+                                              final pinColor = p.visited
+                                                  ? const Color(0xFF059669)
+                                                  : const Color(0xFFD97706);
+
+                                              return Marker(
+                                                point: LatLng(
+                                                  p.latitude,
+                                                  p.longitude,
+                                                ),
+                                                width: isSelected ? 42 : 36,
+                                                height: isSelected ? 50 : 42,
+                                                alignment: Alignment.topCenter,
+                                                child: GestureDetector(
+                                                  onTap: () =>
+                                                      _selectAndFocusPlace(p),
+                                                  child: _StreetMapPinMarker(
+                                                    number: orderNum,
+                                                    color: pinColor,
+                                                    selected: isSelected,
+                                                  ),
+                                                ),
+                                              );
+                                            },
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+
+                                    // Top-Left Route HUD
+                                    Positioned(
+                                      top: 10,
+                                      left: 10,
+                                      right: 52,
+                                      child: Wrap(
+                                        spacing: 6,
+                                        runSpacing: 6,
+                                        children: [
+                                          _MapHudPill(
+                                            isDark: isDark,
+                                            icon: Icons.route_rounded,
+                                            iconColor: colorScheme.primary,
+                                            label: _roadRoute != null
+                                                ? '${_roadRoute!.totalDistanceKm.toStringAsFixed(1)} km • ${_roadRoute!.durationMinutes} min'
+                                                : '${geoStops.length}/${mapPlaces.length} pinned',
+                                          ),
+                                          _MapHudPill(
+                                            isDark: isDark,
+                                            icon: Icons.check_circle_rounded,
+                                            iconColor: const Color(0xFF059669),
+                                            label:
+                                                '$visitedCount/${allPlaces.length} visited',
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+
+                                    // Top-Right Floating Map Controls
+                                    Positioned(
+                                      top: 10,
+                                      right: 10,
+                                      child: Column(
+                                        children: [
+                                          _MapRoundIconBtn(
+                                            isDark: isDark,
+                                            tooltip: 'Fit all stops',
+                                            icon: Icons.center_focus_strong,
+                                            onTap: () =>
+                                                _fitStopsOnCamera(geoStops),
+                                          ),
+                                          const SizedBox(height: 6),
+                                          _MapRoundIconBtn(
+                                            isDark: isDark,
+                                            tooltip: _mapExpanded
+                                                ? 'Compact map'
+                                                : 'Expand map',
+                                            icon: _mapExpanded
+                                                ? Icons.fullscreen_exit
+                                                : Icons.fullscreen,
+                                            onTap: () => setState(
+                                              () =>
+                                                  _mapExpanded = !_mapExpanded,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 6),
+                                          _MapRoundIconBtn(
+                                            key: const Key(
+                                              'map_drop_pin_mode_btn',
+                                            ),
+                                            isDark: isDark,
+                                            highlighted: _dropPinMode,
+                                            tooltip: 'Tap map to drop pin',
+                                            icon:
+                                                Icons.add_location_alt_outlined,
+                                            onTap: () => setState(
+                                              () =>
+                                                  _dropPinMode = !_dropPinMode,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+
+                                    if (_dropPinMode)
+                                      Positioned(
+                                        top: 52,
+                                        left: 12,
+                                        right: 54,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 6,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: colorScheme.primary,
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                          ),
+                                          child: Text(
+                                            'Tap anywhere on the map to drop a pin!',
+                                            style: TextStyle(
+                                              color: colorScheme.onPrimary,
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+
+                                    // Bottom Map Action Bar
+                                    Positioned(
+                                      left: 10,
+                                      right: 10,
+                                      bottom: 8,
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Flexible(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                if (unpinnedCount > 0)
+                                                  Padding(
+                                                    padding:
+                                                        const EdgeInsets.only(
+                                                      bottom: 4,
+                                                    ),
+                                                    child: FilledButton.icon(
+                                                      key: const Key(
+                                                        'locate_missing_places_btn',
+                                                      ),
+                                                      style: FilledButton
+                                                          .styleFrom(
+                                                        visualDensity:
+                                                            VisualDensity
+                                                                .compact,
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                          horizontal: 10,
+                                                          vertical: 4,
+                                                        ),
+                                                      ),
+                                                      onPressed: _locatingMissing
+                                                          ? null
+                                                          : () =>
+                                                              _locateMissingStops(
+                                                                trip,
+                                                                allPlaces,
+                                                              ),
+                                                      icon: _locatingMissing
+                                                          ? const SizedBox(
+                                                              width: 14,
+                                                              height: 14,
+                                                              child:
+                                                                  CircularProgressIndicator(
+                                                                strokeWidth: 2,
+                                                                color: Colors
+                                                                    .white,
+                                                              ),
+                                                            )
+                                                          : const Icon(
+                                                              Icons
+                                                                  .location_searching,
+                                                              size: 14,
+                                                            ),
+                                                      label: Text(
+                                                        'Locate $unpinnedCount stop(s)',
+                                                        style: const TextStyle(
+                                                          fontSize: 11,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                    horizontal: 7,
+                                                    vertical: 2,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color: (isDark
+                                                            ? Colors.black
+                                                            : Colors.white)
+                                                        .withValues(
+                                                      alpha: 0.75,
+                                                    ),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                      6,
+                                                    ),
+                                                  ),
+                                                  child: Text(
+                                                    '© OpenStreetMap (${mapStyle.label}) • Long-press to pin',
+                                                    style: const TextStyle(
+                                                      fontSize: 9,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          FilledButton.tonalIcon(
+                                            key: const Key(
+                                              'open_full_route_maps_btn',
+                                            ),
+                                            style: FilledButton.styleFrom(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 12,
+                                                vertical: 6,
+                                              ),
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              backgroundColor: isDark
+                                                  ? colorScheme.primaryContainer
+                                                  : Colors.white
+                                                      .withValues(alpha: 0.94),
+                                            ),
+                                            onPressed: () => _openRouteInMaps(
+                                              mapPlaces,
+                                              trip,
+                                              startFromCurrentLocation: true,
+                                            ),
+                                            icon: const Icon(
+                                              Icons.directions_rounded,
+                                              size: 16,
+                                            ),
+                                            label: Text(
+                                              _selectedDay != null
+                                                  ? 'Nav Day $_selectedDay'
+                                                  : 'Navigate 1→${mapPlaces.length}',
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+
+                              // Spotlight Footer Strip for Selected Stop
+                              if (selectedPlace != null)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: colorScheme.surfaceContainerHighest
+                                        .withValues(alpha: 0.35),
+                                    border: Border(
+                                      top: BorderSide(
+                                        color: colorScheme.outlineVariant
+                                            .withValues(alpha: 0.5),
+                                      ),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        Icons.my_location_rounded,
+                                        size: 16,
+                                        color: colorScheme.primary,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          'Stop #${mapPlaces.indexOf(selectedPlace) + 1} • Day ${selectedPlace.dayNumber} • ${PlacePinCategory.fromKey(selectedPlace.category).displayName}'
+                                          '${selectedPlace.hasExactCoordinates ? " • Pinned" : " • Tap Locate"}',
+                                          style: theme.textTheme.labelMedium
+                                              ?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      TextButton.icon(
+                                        style: TextButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                          ),
+                                        ),
+                                        onPressed: () => _navigateToStop(
+                                          selectedPlace,
+                                          trip,
+                                        ),
+                                        icon: const Icon(
+                                          Icons.near_me_rounded,
+                                          size: 15,
+                                        ),
+                                        label: const Text('Navigate'),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+
+                      // Status & Day Filter Strip
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 4,
+                        ),
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              ChoiceChip(
+                                label: Text('All (${allPlaces.length})'),
+                                selected:
+                                    _filter == 'all' && _selectedDay == null,
+                                onSelected: (_) => setState(() {
+                                  _filter = 'all';
+                                  _selectedDay = null;
+                                }),
+                              ),
+                              const SizedBox(width: 6),
+                              ChoiceChip(
+                                label: Text('Visited ($visitedCount)'),
+                                selected: _filter == 'visited',
+                                onSelected: (_) =>
+                                    setState(() => _filter = 'visited'),
+                              ),
+                              const SizedBox(width: 6),
+                              ChoiceChip(
+                                label: Text(
+                                  'To Visit (${allPlaces.length - visitedCount})',
+                                ),
+                                selected: _filter == 'planned',
+                                onSelected: (_) =>
+                                    setState(() => _filter = 'planned'),
+                              ),
+                              if (availableDays.length > 1) ...[
+                                const SizedBox(width: 10),
+                                for (final d in availableDays) ...[
+                                  ChoiceChip(
+                                    avatar: const Icon(
+                                      Icons.calendar_today_rounded,
+                                      size: 14,
+                                    ),
+                                    label: Text('Day $d'),
+                                    selected: _selectedDay == d,
+                                    onSelected: (sel) => setState(
+                                      () => _selectedDay = sel ? d : null,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                ],
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+
+                      // Scrollable Timeline Stops List (cleanly separated from Map gestures!)
+                      Expanded(
+                        child: visiblePlaces.isEmpty
+                            ? Center(
+                                child: Text(
+                                  'No stops match this filter.',
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              )
+                            : ListView.builder(
+                                padding:
+                                    const EdgeInsets.fromLTRB(14, 6, 14, 88),
+                                itemCount: visiblePlaces.length,
+                                itemBuilder: (context, idx) {
+                                  final place = visiblePlaces[idx];
+                                  final prevPlace =
+                                      idx > 0 ? visiblePlaces[idx - 1] : null;
+                                  final hopKm = prevPlace?.distanceKmTo(place);
+                                  final isSelected =
+                                      place.id == selectedPlace?.id;
+                                  final catColor = _colorForCategory(
+                                    place.category,
+                                    colorScheme,
+                                  );
+                                  final isFirst = idx == 0;
+                                  final isLast =
+                                      idx == visiblePlaces.length - 1;
+
+                                  return IntrinsicHeight(
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        SizedBox(
+                                          width: 32,
+                                          child: Column(
                                             children: [
-                                              Flexible(
-                                                child: _MapHudPill(
-                                                  isDark: isDark,
-                                                  icon: Icons.explore_rounded,
-                                                  iconColor: colorScheme.primary,
-                                                  label: _selectedDay != null
-                                                      ? 'Day $_selectedDay Trail • ${mapPlaces.length} stops'
-                                                      : '${trip.destination?.trim().isNotEmpty == true ? trip.destination!.trim() : "Trip Route"} • ${mapPlaces.length} stops',
+                                              Expanded(
+                                                child: Container(
+                                                  width: 2.5,
+                                                  color: isFirst
+                                                      ? Colors.transparent
+                                                      : colorScheme.primary
+                                                          .withValues(
+                                                          alpha: 0.3,
+                                                        ),
                                                 ),
                                               ),
-                                              const SizedBox(width: 8),
-                                              _MapHudPill(
-                                                isDark: isDark,
-                                                icon:
-                                                    Icons.check_circle_rounded,
-                                                iconColor:
-                                                    const Color(0xFF059669),
-                                                label:
-                                                    '$visitedCount/${allPlaces.length} visited',
+                                              AnimatedContainer(
+                                                duration: const Duration(
+                                                  milliseconds: 180,
+                                                ),
+                                                width: isSelected ? 26 : 22,
+                                                height: isSelected ? 26 : 22,
+                                                decoration: BoxDecoration(
+                                                  shape: BoxShape.circle,
+                                                  color: place.visited
+                                                      ? const Color(0xFF059669)
+                                                      : catColor,
+                                                  border: Border.all(
+                                                    color: isSelected
+                                                        ? colorScheme
+                                                            .primaryContainer
+                                                        : colorScheme.surface,
+                                                    width: isSelected ? 3 : 2,
+                                                  ),
+                                                ),
+                                                child: Center(
+                                                  child: Text(
+                                                    '${idx + 1}',
+                                                    style: const TextStyle(
+                                                      color: Colors.white,
+                                                      fontSize: 10,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                              Expanded(
+                                                child: Container(
+                                                  width: 2.5,
+                                                  color: isLast
+                                                      ? Colors.transparent
+                                                      : colorScheme.primary
+                                                          .withValues(
+                                                          alpha: 0.3,
+                                                        ),
+                                                ),
                                               ),
                                             ],
                                           ),
                                         ),
-                                        // Bottom Interactive Spotlight Tip + Legend
-                                        Positioned(
-                                          left: 12,
-                                          right: 12,
-                                          bottom: 10,
-                                          child: Row(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.spaceBetween,
-                                            children: [
-                                              Flexible(
-                                                child: FittedBox(
-                                                  fit: BoxFit.scaleDown,
-                                                  alignment:
-                                                      Alignment.centerLeft,
-                                                  child: Container(
-                                                    padding: const EdgeInsets
-                                                        .symmetric(
-                                                      horizontal: 10,
-                                                      vertical: 5,
-                                                    ),
-                                                    decoration: BoxDecoration(
-                                                      color: (isDark
-                                                              ? const Color(
-                                                                  0xFF0F172A,
-                                                                )
-                                                              : Colors.white)
-                                                          .withValues(
-                                                        alpha: 0.88,
-                                                      ),
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                        20,
-                                                      ),
-                                                      border: Border.all(
-                                                        color: colorScheme
-                                                            .outlineVariant
-                                                            .withValues(
-                                                          alpha: 0.5,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                    child: Row(
-                                                      mainAxisSize:
-                                                          MainAxisSize.min,
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Card(
+                                            key: Key(
+                                              'place_pin_card_${place.id}',
+                                            ),
+                                            margin: const EdgeInsets.only(
+                                              bottom: 10,
+                                            ),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(16),
+                                              side: BorderSide(
+                                                color: isSelected
+                                                    ? colorScheme.primary
+                                                    : colorScheme.outlineVariant
+                                                        .withValues(alpha: 0.7),
+                                                width: isSelected ? 1.6 : 1.0,
+                                              ),
+                                            ),
+                                            color: isSelected
+                                                ? colorScheme.primaryContainer
+                                                    .withValues(alpha: 0.18)
+                                                : null,
+                                            child: InkWell(
+                                              borderRadius:
+                                                  BorderRadius.circular(16),
+                                              onTap: () =>
+                                                  _selectAndFocusPlace(place),
+                                              child: Padding(
+                                                padding:
+                                                    const EdgeInsets.all(12),
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Row(
                                                       children: [
-                                                        const _LegendDot(
-                                                          color:
-                                                              Color(0xFF059669),
+                                                        Container(
+                                                          width: 34,
+                                                          height: 34,
+                                                          decoration:
+                                                              BoxDecoration(
+                                                            color: catColor
+                                                                .withValues(
+                                                              alpha: 0.14,
+                                                            ),
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .circular(
+                                                              10,
+                                                            ),
+                                                          ),
+                                                          child: Icon(
+                                                            _iconForCategory(
+                                                              place.category,
+                                                            ),
+                                                            size: 18,
+                                                            color: catColor,
+                                                          ),
                                                         ),
-                                                        const SizedBox(
-                                                          width: 4,
+                                                        const SizedBox(width: 10),
+                                                        Expanded(
+                                                          child: Column(
+                                                            crossAxisAlignment:
+                                                                CrossAxisAlignment
+                                                                    .start,
+                                                            children: [
+                                                              Text(
+                                                                place.name,
+                                                                style: theme
+                                                                    .textTheme
+                                                                    .titleSmall
+                                                                    ?.copyWith(
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .bold,
+                                                                ),
+                                                              ),
+                                                              const SizedBox(
+                                                                height: 2,
+                                                              ),
+                                                              Wrap(
+                                                                spacing: 6,
+                                                                runSpacing: 4,
+                                                                children: [
+                                                                  _MiniTag(
+                                                                    label:
+                                                                        'Day ${place.dayNumber}',
+                                                                    color: colorScheme
+                                                                        .primary,
+                                                                  ),
+                                                                  _MiniTag(
+                                                                    label: PlacePinCategory.fromKey(
+                                                                      place
+                                                                          .category,
+                                                                    ).displayName,
+                                                                    color:
+                                                                        catColor,
+                                                                  ),
+                                                                  if (hopKm !=
+                                                                      null)
+                                                                    _MiniTag(
+                                                                      label: hopKm <
+                                                                              1
+                                                                          ? '${(hopKm * 1000).round()} m hop'
+                                                                          : '~${hopKm.toStringAsFixed(1)} km',
+                                                                      color: colorScheme
+                                                                          .tertiary,
+                                                                    ),
+                                                                ],
+                                                              ),
+                                                            ],
+                                                          ),
                                                         ),
-                                                        Text(
-                                                          'Visited',
-                                                          style: theme.textTheme
-                                                              .labelSmall,
-                                                        ),
-                                                        const SizedBox(
-                                                          width: 10,
-                                                        ),
-                                                        const _LegendDot(
-                                                          color:
-                                                              Color(0xFFD97706),
-                                                        ),
-                                                        const SizedBox(
-                                                          width: 4,
-                                                        ),
-                                                        Text(
-                                                          'To Visit',
-                                                          style: theme.textTheme
-                                                              .labelSmall,
+                                                        FilterChip(
+                                                          label: Text(
+                                                            place.visited
+                                                                ? 'Visited'
+                                                                : 'To Visit',
+                                                          ),
+                                                          selected:
+                                                              place.visited,
+                                                          visualDensity:
+                                                              VisualDensity
+                                                                  .compact,
+                                                          onSelected: (v) => ref
+                                                              .read(
+                                                                tripPlaceRepositoryProvider,
+                                                              )
+                                                              .toggleVisited(
+                                                                place.id,
+                                                                v,
+                                                              ),
                                                         ),
                                                       ],
                                                     ),
-                                                  ),
-                                                ),
-                                              ),
-                                              const SizedBox(width: 8),
-                                              FilledButton.tonalIcon(
-                                                key: const Key(
-                                                  'open_full_route_maps_btn',
-                                                ),
-                                                style: FilledButton.styleFrom(
-                                                  padding: const EdgeInsets
-                                                      .symmetric(
-                                                    horizontal: 12,
-                                                    vertical: 6,
-                                                  ),
-                                                  visualDensity:
-                                                      VisualDensity.compact,
-                                                  backgroundColor: isDark
-                                                      ? colorScheme
-                                                          .primaryContainer
-                                                      : Colors.white
-                                                          .withValues(
-                                                          alpha: 0.94,
+                                                    if (place.addressNote !=
+                                                            null &&
+                                                        place.addressNote!
+                                                            .isNotEmpty) ...[
+                                                      const SizedBox(height: 6),
+                                                      Row(
+                                                        children: [
+                                                          Icon(
+                                                            Icons
+                                                                .place_outlined,
+                                                            size: 14,
+                                                            color: colorScheme
+                                                                .onSurfaceVariant,
+                                                          ),
+                                                          const SizedBox(
+                                                            width: 4,
+                                                          ),
+                                                          Expanded(
+                                                            child: Text(
+                                                              place
+                                                                  .addressNote!,
+                                                              style: theme
+                                                                  .textTheme
+                                                                  .bodySmall
+                                                                  ?.copyWith(
+                                                                color: colorScheme
+                                                                    .onSurfaceVariant,
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    ],
+                                                    const SizedBox(height: 8),
+                                                    Row(
+                                                      children: [
+                                                        FilledButton.tonalIcon(
+                                                          key: Key(
+                                                            'open_maps_place_${place.id}',
+                                                          ),
+                                                          style: FilledButton
+                                                              .styleFrom(
+                                                            visualDensity:
+                                                                VisualDensity
+                                                                    .compact,
+                                                            padding:
+                                                                const EdgeInsets
+                                                                    .symmetric(
+                                                              horizontal: 12,
+                                                              vertical: 6,
+                                                            ),
+                                                          ),
+                                                          onPressed: () =>
+                                                              _navigateToStop(
+                                                            place,
+                                                            trip,
+                                                          ),
+                                                          icon: const Icon(
+                                                            Icons
+                                                                .directions_rounded,
+                                                            size: 16,
+                                                          ),
+                                                          label: const Text(
+                                                            'Navigate',
+                                                          ),
                                                         ),
-                                                ),
-                                                onPressed: () => _openFullRoute(
-                                                  mapPlaces,
-                                                  trip,
-                                                ),
-                                                icon: const Icon(
-                                                  Icons.directions_rounded,
-                                                  size: 16,
-                                                ),
-                                                label: Text(
-                                                  _selectedDay != null
-                                                      ? 'Day $_selectedDay Route'
-                                                      : 'Route in Maps',
-                                                  style: const TextStyle(
-                                                    fontSize: 12,
-                                                    fontWeight: FontWeight.w700,
-                                                  ),
+                                                        if (place
+                                                            .hasExactCoordinates) ...[
+                                                          const SizedBox(
+                                                            width: 6,
+                                                          ),
+                                                          TextButton.icon(
+                                                            style: TextButton
+                                                                .styleFrom(
+                                                              visualDensity:
+                                                                  VisualDensity
+                                                                      .compact,
+                                                            ),
+                                                            onPressed: () =>
+                                                                _copyCoords(
+                                                              place,
+                                                            ),
+                                                            icon: const Icon(
+                                                              Icons.copy,
+                                                              size: 15,
+                                                            ),
+                                                            label: const Text(
+                                                              'Coords',
+                                                            ),
+                                                          ),
+                                                        ],
+                                                        const Spacer(),
+                                                        IconButton(
+                                                          icon: const Icon(
+                                                            Icons
+                                                                .delete_outline,
+                                                            size: 18,
+                                                          ),
+                                                          tooltip:
+                                                              'Delete place',
+                                                          onPressed: () => ref
+                                                              .read(
+                                                                tripPlaceRepositoryProvider,
+                                                              )
+                                                              .deletePlace(
+                                                                place.id,
+                                                              ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ],
                                                 ),
                                               ),
-                                            ],
+                                            ),
                                           ),
                                         ),
                                       ],
@@ -566,428 +1535,7 @@ class _TripPlacesScreenState extends ConsumerState<TripPlacesScreen> {
                                   );
                                 },
                               ),
-                            ),
-                            if (selectedPlace != null)
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 10,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: colorScheme.surfaceContainerHighest
-                                      .withValues(alpha: 0.35),
-                                  border: Border(
-                                    top: BorderSide(
-                                      color: colorScheme.outlineVariant
-                                          .withValues(alpha: 0.5),
-                                    ),
-                                  ),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      Icons.my_location_rounded,
-                                      size: 16,
-                                      color: colorScheme.primary,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        'Stop #${mapPlaces.indexOf(selectedPlace) + 1} • Day ${selectedPlace.dayNumber} • ${PlacePinCategory.fromKey(selectedPlace.category).displayName}'
-                                        '${selectedPlace.hasExactCoordinates ? " • GPS Pinned" : ""}',
-                                        style: theme.textTheme.labelMedium
-                                            ?.copyWith(
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                    TextButton.icon(
-                                      style: TextButton.styleFrom(
-                                        visualDensity: VisualDensity.compact,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                        ),
-                                      ),
-                                      onPressed: () =>
-                                          _openInMaps(selectedPlace, trip),
-                                      icon: const Icon(
-                                        Icons.near_me_rounded,
-                                        size: 15,
-                                      ),
-                                      label: const Text('Navigate'),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                          ],
-                        ),
                       ),
-                      const SizedBox(height: 12),
-
-                      // Status & Day Filter Strip
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            ChoiceChip(
-                              label: Text('All (${allPlaces.length})'),
-                              selected:
-                                  _filter == 'all' && _selectedDay == null,
-                              onSelected: (_) => setState(() {
-                                _filter = 'all';
-                                _selectedDay = null;
-                              }),
-                            ),
-                            const SizedBox(width: 6),
-                            ChoiceChip(
-                              label: Text('Visited ($visitedCount)'),
-                              selected: _filter == 'visited',
-                              onSelected: (_) =>
-                                  setState(() => _filter = 'visited'),
-                            ),
-                            const SizedBox(width: 6),
-                            ChoiceChip(
-                              label: Text(
-                                'To Visit (${allPlaces.length - visitedCount})',
-                              ),
-                              selected: _filter == 'planned',
-                              onSelected: (_) =>
-                                  setState(() => _filter = 'planned'),
-                            ),
-                            if (availableDays.length > 1) ...[
-                              const SizedBox(width: 10),
-                              for (final d in availableDays) ...[
-                                ChoiceChip(
-                                  avatar: const Icon(
-                                    Icons.calendar_today_rounded,
-                                    size: 14,
-                                  ),
-                                  label: Text('Day $d'),
-                                  selected: _selectedDay == d,
-                                  onSelected: (sel) => setState(
-                                    () => _selectedDay = sel ? d : null,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                              ],
-                            ],
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-
-                      // Timeline Stop Cards
-                      if (visiblePlaces.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 28),
-                          child: Center(
-                            child: Text(
-                              'No stops match this filter.',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                        )
-                      else
-                        ...List.generate(visiblePlaces.length, (idx) {
-                          final place = visiblePlaces[idx];
-                          final prevPlace =
-                              idx > 0 ? visiblePlaces[idx - 1] : null;
-                          final hopKm = prevPlace?.distanceKmTo(place);
-                          final isSelected = place.id == selectedPlace?.id;
-                          final catColor =
-                              _colorForCategory(place.category, colorScheme);
-                          final isFirst = idx == 0;
-                          final isLast = idx == visiblePlaces.length - 1;
-
-                          return IntrinsicHeight(
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                // Timeline vertical gutter
-                                SizedBox(
-                                  width: 34,
-                                  child: Column(
-                                    children: [
-                                      Expanded(
-                                        child: Container(
-                                          width: 2.5,
-                                          color: isFirst
-                                              ? Colors.transparent
-                                              : colorScheme.primary
-                                                  .withValues(alpha: 0.3),
-                                        ),
-                                      ),
-                                      AnimatedContainer(
-                                        duration:
-                                            const Duration(milliseconds: 180),
-                                        width: isSelected ? 26 : 22,
-                                        height: isSelected ? 26 : 22,
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          color: place.visited
-                                              ? const Color(0xFF059669)
-                                              : catColor,
-                                          border: Border.all(
-                                            color: isSelected
-                                                ? colorScheme.primaryContainer
-                                                : colorScheme.surface,
-                                            width: isSelected ? 3 : 2,
-                                          ),
-                                          boxShadow: isSelected
-                                              ? [
-                                                  BoxShadow(
-                                                    color: catColor.withValues(
-                                                      alpha: 0.4,
-                                                    ),
-                                                    blurRadius: 8,
-                                                  ),
-                                                ]
-                                              : null,
-                                        ),
-                                        child: Center(
-                                          child: Text(
-                                            '${idx + 1}',
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w800,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                      Expanded(
-                                        child: Container(
-                                          width: 2.5,
-                                          color: isLast
-                                              ? Colors.transparent
-                                              : colorScheme.primary
-                                                  .withValues(alpha: 0.3),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Card(
-                                    key: Key('place_pin_card_${place.id}'),
-                                    margin: const EdgeInsets.only(bottom: 12),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(16),
-                                      side: BorderSide(
-                                        color: isSelected
-                                            ? colorScheme.primary
-                                            : colorScheme.outlineVariant
-                                                .withValues(alpha: 0.7),
-                                        width: isSelected ? 1.6 : 1.0,
-                                      ),
-                                    ),
-                                    color: isSelected
-                                        ? colorScheme.primaryContainer
-                                            .withValues(alpha: 0.18)
-                                        : null,
-                                    child: InkWell(
-                                      borderRadius: BorderRadius.circular(16),
-                                      onTap: () => setState(
-                                        () => _selectedPlaceId = place.id,
-                                      ),
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(13),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Row(
-                                              children: [
-                                                Container(
-                                                  width: 36,
-                                                  height: 36,
-                                                  decoration: BoxDecoration(
-                                                    color: catColor.withValues(
-                                                      alpha: 0.14,
-                                                    ),
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                      10,
-                                                    ),
-                                                  ),
-                                                  child: Icon(
-                                                    _iconForCategory(
-                                                      place.category,
-                                                    ),
-                                                    size: 19,
-                                                    color: catColor,
-                                                  ),
-                                                ),
-                                                const SizedBox(width: 10),
-                                                Expanded(
-                                                  child: Column(
-                                                    crossAxisAlignment:
-                                                        CrossAxisAlignment
-                                                            .start,
-                                                    children: [
-                                                      Text(
-                                                        place.name,
-                                                        style: theme.textTheme
-                                                            .titleSmall
-                                                            ?.copyWith(
-                                                          fontWeight:
-                                                              FontWeight.bold,
-                                                        ),
-                                                      ),
-                                                      const SizedBox(height: 2),
-                                                      Wrap(
-                                                        spacing: 6,
-                                                        runSpacing: 4,
-                                                        crossAxisAlignment:
-                                                            WrapCrossAlignment
-                                                                .center,
-                                                        children: [
-                                                          _MiniTag(
-                                                            label:
-                                                                'Day ${place.dayNumber}',
-                                                            color: colorScheme
-                                                                .primary,
-                                                          ),
-                                                          _MiniTag(
-                                                            label: PlacePinCategory
-                                                                    .fromKey(
-                                                              place.category,
-                                                            ).displayName,
-                                                            color: catColor,
-                                                          ),
-                                                          if (hopKm != null)
-                                                            _MiniTag(
-                                                              label: hopKm < 1
-                                                                  ? '${(hopKm * 1000).round()} m hop'
-                                                                  : '~${hopKm.toStringAsFixed(1)} km',
-                                                              color: colorScheme
-                                                                  .tertiary,
-                                                            ),
-                                                        ],
-                                                      ),
-                                                    ],
-                                                  ),
-                                                ),
-                                                FilterChip(
-                                                  label: Text(
-                                                    place.visited
-                                                        ? 'Visited'
-                                                        : 'To Visit',
-                                                  ),
-                                                  selected: place.visited,
-                                                  visualDensity:
-                                                      VisualDensity.compact,
-                                                  onSelected: (v) => ref
-                                                      .read(
-                                                        tripPlaceRepositoryProvider,
-                                                      )
-                                                      .toggleVisited(
-                                                        place.id,
-                                                        v,
-                                                      ),
-                                                ),
-                                              ],
-                                            ),
-                                            if (place.addressNote != null &&
-                                                place.addressNote!
-                                                    .isNotEmpty) ...[
-                                              const SizedBox(height: 8),
-                                              Row(
-                                                children: [
-                                                  Icon(
-                                                    Icons.place_outlined,
-                                                    size: 14,
-                                                    color: colorScheme
-                                                        .onSurfaceVariant,
-                                                  ),
-                                                  const SizedBox(width: 4),
-                                                  Expanded(
-                                                    child: Text(
-                                                      place.addressNote!,
-                                                      style: theme
-                                                          .textTheme.bodySmall
-                                                          ?.copyWith(
-                                                        color: colorScheme
-                                                            .onSurfaceVariant,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ],
-                                            const SizedBox(height: 10),
-                                            Row(
-                                              children: [
-                                                FilledButton.tonalIcon(
-                                                  key: Key(
-                                                    'open_maps_place_${place.id}',
-                                                  ),
-                                                  style: FilledButton.styleFrom(
-                                                    visualDensity:
-                                                        VisualDensity.compact,
-                                                    padding: const EdgeInsets
-                                                        .symmetric(
-                                                      horizontal: 12,
-                                                      vertical: 6,
-                                                    ),
-                                                  ),
-                                                  onPressed: () =>
-                                                      _openInMaps(place, trip),
-                                                  icon: const Icon(
-                                                    Icons.directions_rounded,
-                                                    size: 16,
-                                                  ),
-                                                  label: const Text(
-                                                    'Google Maps',
-                                                  ),
-                                                ),
-                                                if (place
-                                                    .hasExactCoordinates) ...[
-                                                  const SizedBox(width: 6),
-                                                  TextButton.icon(
-                                                    style: TextButton.styleFrom(
-                                                      visualDensity:
-                                                          VisualDensity.compact,
-                                                    ),
-                                                    onPressed: () =>
-                                                        _copyCoords(place),
-                                                    icon: const Icon(
-                                                      Icons.copy,
-                                                      size: 15,
-                                                    ),
-                                                    label: const Text('Coords'),
-                                                  ),
-                                                ],
-                                                const Spacer(),
-                                                IconButton(
-                                                  icon: const Icon(
-                                                    Icons.delete_outline,
-                                                    size: 18,
-                                                  ),
-                                                  tooltip: 'Delete place',
-                                                  onPressed: () => ref
-                                                      .read(
-                                                        tripPlaceRepositoryProvider,
-                                                      )
-                                                      .deletePlace(place.id),
-                                                ),
-                                              ],
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        }),
                     ],
                   ),
           ),
@@ -997,380 +1545,102 @@ class _TripPlacesScreenState extends ConsumerState<TripPlacesScreen> {
   }
 }
 
-/// Computes normalized screen positions for each stop inside the Atlas canvas.
-List<Offset> _computePinLayout(Size size, List<TripPlaceModel> places) {
-  if (places.isEmpty) return const [];
+/// Visual teardrop marker rendered cleanly on the real [FlutterMap].
+class _StreetMapPinMarker extends StatelessWidget {
+  final int number;
+  final Color color;
+  final bool selected;
 
-  const padX = 36.0;
-  const padTop = 52.0;
-  const padBottom = 56.0;
-  final usableW = max(1.0, size.width - padX * 2);
-  final usableH = max(1.0, size.height - padTop - padBottom);
+  const _StreetMapPinMarker({
+    required this.number,
+    required this.color,
+    required this.selected,
+  });
 
-  final geoPlaces = places.where((p) => p.hasExactCoordinates).toList();
-  double minLat = 0;
-  double maxLat = 0;
-  double minLng = 0;
-  double maxLng = 0;
-  bool useGeo = false;
-
-  if (geoPlaces.length >= 2) {
-    minLat = geoPlaces.first.latitude;
-    maxLat = geoPlaces.first.latitude;
-    minLng = geoPlaces.first.longitude;
-    maxLng = geoPlaces.first.longitude;
-    for (final p in geoPlaces) {
-      if (p.latitude < minLat) minLat = p.latitude;
-      if (p.latitude > maxLat) maxLat = p.latitude;
-      if (p.longitude < minLng) minLng = p.longitude;
-      if (p.longitude > maxLng) maxLng = p.longitude;
-    }
-    useGeo = (maxLat - minLat).abs() >= 1e-5 || (maxLng - minLng).abs() >= 1e-5;
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      painter: _TeardropMarkerPainter(
+        color: color,
+        selected: selected,
+      ),
+      child: Align(
+        alignment: const Alignment(0, -0.25),
+        child: Text(
+          '$number',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: selected ? 12 : 10.5,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      ),
+    );
   }
-
-  final offsets = <Offset>[];
-  final latSpan = (maxLat - minLat).abs();
-  final lngSpan = (maxLng - minLng).abs();
-
-  for (int i = 0; i < places.length; i++) {
-    final p = places[i];
-    if (useGeo && p.hasExactCoordinates) {
-      final nx = lngSpan < 1e-5 ? 0.5 : (p.longitude - minLng) / lngSpan;
-      final ny = latSpan < 1e-5 ? 0.5 : 1.0 - ((p.latitude - minLat) / latSpan);
-      offsets.add(Offset(padX + nx * usableW, padTop + ny * usableH));
-    } else {
-      final t = places.length == 1 ? 0.5 : i / (places.length - 1);
-      final wave = sin(i * 1.55 + 0.3) * 0.30 + 0.50;
-      offsets.add(
-        Offset(padX + t * usableW, padTop + wave.clamp(0.14, 0.86) * usableH),
-      );
-    }
-  }
-  return offsets;
 }
 
-TripPlaceModel? _hitTestPin(
-  Offset tap,
-  List<Offset> points,
-  List<TripPlaceModel> places,
-) {
-  TripPlaceModel? best;
-  double bestDist = 36.0;
-  for (int i = 0; i < points.length && i < places.length; i++) {
-    final d = (points[i] - tap).distance;
-    if (d <= bestDist) {
-      bestDist = d;
-      best = places[i];
-    }
-  }
-  return best;
-}
+class _TeardropMarkerPainter extends CustomPainter {
+  final Color color;
+  final bool selected;
 
-class _OfflinePinClusterPainter extends CustomPainter {
-  final List<TripPlaceModel> places;
-  final List<Offset> positions;
-  final String? selectedPlaceId;
-  final bool isDark;
-  final Color primaryColor;
-  final Color visitedColor;
-  final Color plannedColor;
-  final Color onPinTextColor;
-  final Color labelBgColor;
-  final Color labelTextColor;
-
-  const _OfflinePinClusterPainter({
-    required this.places,
-    required this.positions,
-    required this.selectedPlaceId,
-    required this.isDark,
-    required this.primaryColor,
-    required this.visitedColor,
-    required this.plannedColor,
-    required this.onPinTextColor,
-    required this.labelBgColor,
-    required this.labelTextColor,
+  const _TeardropMarkerPainter({
+    required this.color,
+    required this.selected,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    // 1. Cartographic Atlas Gradient Background
-    final bgShader = LinearGradient(
-      colors: isDark
-          ? const [Color(0xFF0B192C), Color(0xFF132D46)]
-          : const [Color(0xFFF2F7F4), Color(0xFFE1EFEA)],
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-    ).createShader(Offset.zero & size);
-    canvas.drawRect(Offset.zero & size, Paint()..shader = bgShader);
+    final tip = Offset(size.width / 2, size.height);
+    final radius = size.width * (selected ? 0.42 : 0.38);
+    final headCenter = Offset(size.width / 2, radius + 3);
 
-    // 2. Stylistic River / Coastline Water Ribbon
-    final waterPath = Path()
-      ..moveTo(-10, size.height * 0.78)
-      ..cubicTo(
-        size.width * 0.25,
-        size.height * 0.56,
-        size.width * 0.55,
-        size.height * 0.98,
-        size.width + 10,
-        size.height * 0.62,
-      )
-      ..lineTo(size.width + 10, size.height + 10)
-      ..lineTo(-10, size.height + 10)
-      ..close();
-    canvas.drawPath(
-      waterPath,
-      Paint()
-        ..color = isDark
-            ? const Color(0x2214B8A6)
-            : const Color(0x66B2DFDB),
-    );
-
-    // 3. Subtle Topographic Contour Loops
-    final contourPaint = Paint()
-      ..color = isDark
-          ? const Color(0x18FFFFFF)
-          : const Color(0x260F766E)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.1;
-    for (int r = 1; r <= 3; r++) {
-      canvas.drawOval(
-        Rect.fromCenter(
-          center: Offset(size.width * 0.22, size.height * 0.34),
-          width: 75.0 * r,
-          height: 44.0 * r,
-        ),
-        contourPaint,
-      );
-      canvas.drawOval(
-        Rect.fromCenter(
-          center: Offset(size.width * 0.80, size.height * 0.42),
-          width: 65.0 * r,
-          height: 40.0 * r,
-        ),
-        contourPaint,
-      );
-    }
-
-    // 4. Fine Cartographic Coordinate Grid
-    final gridPaint = Paint()
-      ..color = isDark
-          ? const Color(0x14FFFFFF)
-          : const Color(0x160F766E)
-      ..strokeWidth = 0.8;
-    for (int i = 1; i < 6; i++) {
-      final x = size.width * i / 6;
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
-    }
-    for (int i = 1; i < 4; i++) {
-      final y = size.height * i / 4;
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
-    }
-
-    // Minimalist Compass Rose badge on upper-right edge
-    _paintCompass(canvas, Offset(size.width - 28, 62));
-
-    if (places.isEmpty || positions.isEmpty) return;
-
-    // 5. Smooth Bezier Glowing Route Curve + Dashed Trail
-    if (positions.length > 1) {
-      final curvePath = Path()..moveTo(positions.first.dx, positions.first.dy);
-      for (int i = 1; i < positions.length; i++) {
-        final p0 = positions[i - 1];
-        final p1 = positions[i];
-        final mid = Offset((p0.dx + p1.dx) / 2, (p0.dy + p1.dy) / 2);
-        final bend = (i.isEven ? -18.0 : 18.0);
-        final ctrl = Offset(mid.dx, (mid.dy + bend).clamp(24.0, size.height - 24.0));
-        curvePath.quadraticBezierTo(ctrl.dx, ctrl.dy, p1.dx, p1.dy);
-      }
-
-      // Soft outer route glow
-      canvas.drawPath(
-        curvePath,
-        Paint()
-          ..color = primaryColor.withValues(alpha: isDark ? 0.30 : 0.18)
-          ..strokeWidth = 7.5
-          ..strokeCap = StrokeCap.round
-          ..style = PaintingStyle.stroke,
-      );
-
-      // Dashed crisp route line along PathMetrics
-      final dashPaint = Paint()
-        ..color = isDark ? const Color(0xFF5EEAD4) : primaryColor
-        ..strokeWidth = 2.4
-        ..strokeCap = StrokeCap.round
-        ..style = PaintingStyle.stroke;
-
-      for (final metric in curvePath.computeMetrics()) {
-        double distance = 0.0;
-        const dashLen = 7.0;
-        const gapLen = 5.0;
-        while (distance < metric.length) {
-          final next = min(distance + dashLen, metric.length);
-          canvas.drawPath(metric.extractPath(distance, next), dashPaint);
-          distance = next + gapLen;
-        }
-      }
-    }
-
-    // 6. Teardrop Map Pins + Floating Pill Labels
-    for (int i = 0; i < positions.length && i < places.length; i++) {
-      final place = places[i];
-      final tip = positions[i];
-      final isSelected = place.id == selectedPlaceId;
-      final pinColor = place.visited ? visitedColor : plannedColor;
-
-      // Ground shadow under pin tip
-      canvas.drawOval(
-        Rect.fromCenter(center: tip, width: 14, height: 5),
-        Paint()..color = Colors.black.withValues(alpha: 0.22),
-      );
-
-      // Selection halo ring
-      if (isSelected) {
-        canvas.drawCircle(
-          tip.translate(0, -14),
-          19,
-          Paint()..color = pinColor.withValues(alpha: 0.24),
-        );
-        canvas.drawCircle(
-          tip.translate(0, -14),
-          19,
-          Paint()
-            ..color = pinColor.withValues(alpha: 0.65)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.6,
-        );
-      }
-
-      // Teardrop marker body pointing to `tip`
-      final radius = isSelected ? 13.0 : 11.0;
-      final headCenter = tip.translate(0, -radius - 4);
-      final pinPath = Path()
-        ..moveTo(tip.dx, tip.dy)
-        ..quadraticBezierTo(
-          tip.dx - radius,
-          headCenter.dy + 4,
-          headCenter.dx - radius,
-          headCenter.dy,
-        )
-        ..arcToPoint(
-          Offset(headCenter.dx + radius, headCenter.dy),
-          radius: Radius.circular(radius),
-          clockwise: true,
-        )
-        ..quadraticBezierTo(
-          tip.dx + radius,
-          headCenter.dy + 4,
-          tip.dx,
-          tip.dy,
-        )
-        ..close();
-
-      canvas.drawPath(pinPath, Paint()..color = pinColor);
+    if (selected) {
       canvas.drawCircle(
         headCenter,
-        radius - 1.5,
-        Paint()
-          ..color = Colors.white.withValues(alpha: 0.85)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.4,
+        radius + 5,
+        Paint()..color = color.withValues(alpha: 0.28),
       );
-
-      // Pin index number inside teardrop head
-      final numPainter = TextPainter(
-        text: TextSpan(
-          text: '${i + 1}',
-          style: TextStyle(
-            color: onPinTextColor,
-            fontSize: isSelected ? 10.5 : 9.5,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      numPainter.paint(
-        canvas,
-        headCenter - Offset(numPainter.width / 2, numPainter.height / 2),
-      );
-
-      // Compact floating label painted directly on Canvas
-      final shortTitle = place.name.length > 15
-          ? '${place.name.substring(0, 14)}…'
-          : place.name;
-      final labelPainter = TextPainter(
-        text: TextSpan(
-          text: shortTitle,
-          style: TextStyle(
-            color: labelTextColor,
-            fontSize: 10,
-            fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-
-      final pillW = labelPainter.width + 12;
-      final pillH = labelPainter.height + 6;
-      final placeAbove = headCenter.dy > 76;
-      final rawLeft = tip.dx - pillW / 2;
-      final double clampedLeft = rawLeft
-          .clamp(8.0, max<double>(8.0, size.width - pillW - 8.0))
-          .toDouble();
-      final pillTop = placeAbove
-          ? headCenter.dy - radius - pillH - 4
-          : tip.dy + 4;
-
-      final pillRect = RRect.fromRectAndRadius(
-        Rect.fromLTWH(clampedLeft, pillTop, pillW, pillH),
-        const Radius.circular(8),
-      );
-      canvas.drawRRect(
-        pillRect,
-        Paint()..color = labelBgColor,
-      );
-      canvas.drawRRect(
-        pillRect,
-        Paint()
-          ..color = isSelected
-              ? pinColor
-              : (isDark
-                  ? const Color(0x33FFFFFF)
-                  : const Color(0x28000000))
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = isSelected ? 1.4 : 0.8,
-      );
-      labelPainter.paint(canvas, Offset(clampedLeft + 6, pillTop + 3));
     }
-  }
 
-  void _paintCompass(Canvas canvas, Offset center) {
-    final ringPaint = Paint()
-      ..color = isDark ? const Color(0x33FFFFFF) : const Color(0x330F766E)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0;
-    canvas.drawCircle(center, 11, ringPaint);
-    final nPainter = TextPainter(
-      text: TextSpan(
-        text: 'N',
-        style: TextStyle(
-          color: isDark ? const Color(0xFF5EEAD4) : primaryColor,
-          fontSize: 9,
-          fontWeight: FontWeight.w900,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    nPainter.paint(
-      canvas,
-      center - Offset(nPainter.width / 2, nPainter.height / 2),
+    canvas.drawOval(
+      Rect.fromCenter(center: tip.translate(0, -1), width: 12, height: 4),
+      Paint()..color = Colors.black.withValues(alpha: 0.25),
+    );
+
+    final pinPath = Path()
+      ..moveTo(tip.dx, tip.dy - 1)
+      ..quadraticBezierTo(
+        headCenter.dx - radius,
+        headCenter.dy + radius * 0.6,
+        headCenter.dx - radius,
+        headCenter.dy,
+      )
+      ..arcToPoint(
+        Offset(headCenter.dx + radius, headCenter.dy),
+        radius: Radius.circular(radius),
+        clockwise: true,
+      )
+      ..quadraticBezierTo(
+        headCenter.dx + radius,
+        headCenter.dy + radius * 0.6,
+        tip.dx,
+        tip.dy - 1,
+      )
+      ..close();
+
+    canvas.drawPath(pinPath, Paint()..color = color);
+    canvas.drawPath(
+      pinPath,
+      Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0,
     );
   }
 
   @override
-  bool shouldRepaint(covariant _OfflinePinClusterPainter oldDelegate) {
-    return oldDelegate.places != places ||
-        oldDelegate.selectedPlaceId != selectedPlaceId ||
-        oldDelegate.isDark != isDark;
+  bool shouldRepaint(covariant _TeardropMarkerPainter oldDelegate) {
+    return oldDelegate.color != color || oldDelegate.selected != selected;
   }
 }
 
@@ -1393,11 +1663,11 @@ class _MapHudPill extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
         color: (isDark ? const Color(0xFF0F172A) : Colors.white)
-            .withValues(alpha: 0.90),
+            .withValues(alpha: 0.92),
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
+            color: Colors.black.withValues(alpha: 0.10),
             blurRadius: 6,
           ),
         ],
@@ -1424,19 +1694,39 @@ class _MapHudPill extends StatelessWidget {
   }
 }
 
-class _LegendDot extends StatelessWidget {
-  final Color color;
+class _MapRoundIconBtn extends StatelessWidget {
+  final bool isDark;
+  final bool highlighted;
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onTap;
 
-  const _LegendDot({required this.color});
+  const _MapRoundIconBtn({
+    super.key,
+    required this.isDark,
+    this.highlighted = false,
+    required this.tooltip,
+    required this.icon,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 8,
-      height: 8,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: color,
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: highlighted
+          ? scheme.primary
+          : (isDark ? const Color(0xE60F172A) : const Color(0xEBFFFFFF)),
+      shape: const CircleBorder(),
+      elevation: 2,
+      child: IconButton(
+        tooltip: tooltip,
+        constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+        padding: EdgeInsets.zero,
+        iconSize: 18,
+        color: highlighted ? scheme.onPrimary : scheme.onSurface,
+        icon: Icon(icon),
+        onPressed: onTap,
       ),
     );
   }
@@ -1492,11 +1782,15 @@ class _AddPlaceDialog extends StatefulWidget {
   final int daysCount;
   final String? defaultArea;
   final int initialDay;
+  final LatLng? initialLatLng;
+  final (double, double)? biasLatLng;
 
   const _AddPlaceDialog({
     required this.daysCount,
     this.defaultArea,
     this.initialDay = 1,
+    this.initialLatLng,
+    this.biasLatLng,
   });
 
   @override
@@ -1512,6 +1806,9 @@ class _AddPlaceDialogState extends State<_AddPlaceDialog> {
   late int _dayNumber;
   bool _visited = true;
   bool _isSearching = false;
+  bool _isSaving = false;
+  bool _isReverseGeocoding = false;
+  bool _userEditedName = false;
   List<PlaceSearchCandidate> _searchResults = const [];
   PlaceSearchCandidate? _selectedCandidate;
   String? _searchNote;
@@ -1524,6 +1821,33 @@ class _AddPlaceDialogState extends State<_AddPlaceDialog> {
     final area = widget.defaultArea?.trim();
     if (area != null && area.isNotEmpty) {
       _noteController.text = area;
+    }
+    if (widget.initialLatLng != null) {
+      final p = widget.initialLatLng!;
+      _coordsController.text =
+          '${p.latitude.toStringAsFixed(5)}, ${p.longitude.toStringAsFixed(5)}';
+      _resolveDroppedPinAsync(p);
+    }
+  }
+
+  Future<void> _resolveDroppedPinAsync(LatLng point) async {
+    setState(() => _isReverseGeocoding = true);
+    try {
+      final cand = await PlaceLookupService.reverseGeocode(
+        point.latitude,
+        point.longitude,
+      ).timeout(const Duration(seconds: 5));
+      if (!mounted) return;
+      if (cand != null && !_userEditedName && _nameController.text.trim().isEmpty) {
+        _nameController.text = cand.shortName;
+        if (cand.areaSummary.isNotEmpty) {
+          _noteController.text = cand.areaSummary;
+        }
+      }
+    } catch (_) {
+      // Safe silent fallback if offline
+    } finally {
+      if (mounted) setState(() => _isReverseGeocoding = false);
     }
   }
 
@@ -1551,6 +1875,8 @@ class _AddPlaceDialogState extends State<_AddPlaceDialog> {
     final results = await PlaceLookupService.searchPlaces(
       query,
       nearCity: widget.defaultArea,
+      biasLat: widget.biasLatLng?.$1,
+      biasLon: widget.biasLatLng?.$2,
     );
     if (!mounted) return;
 
@@ -1559,7 +1885,7 @@ class _AddPlaceDialogState extends State<_AddPlaceDialog> {
       _searchResults = results;
       if (results.isEmpty) {
         _searchNote =
-            'No online matches (or offline). You can still tap Save to add by name!';
+            'No online matches (or offline). Tap Save to add by name!';
       }
     });
   }
@@ -1567,6 +1893,7 @@ class _AddPlaceDialogState extends State<_AddPlaceDialog> {
   void _pickCandidate(PlaceSearchCandidate c) {
     setState(() {
       _selectedCandidate = c;
+      _userEditedName = true;
       _nameController.text = c.shortName;
       _noteController.text = c.areaSummary;
       _coordsController.text =
@@ -1577,7 +1904,7 @@ class _AddPlaceDialogState extends State<_AddPlaceDialog> {
     });
   }
 
-  void _savePlace() {
+  Future<void> _savePlace() async {
     final name = _nameController.text.trim();
     if (name.isEmpty) {
       setState(() => _error = 'Enter a place name');
@@ -1586,6 +1913,7 @@ class _AddPlaceDialogState extends State<_AddPlaceDialog> {
 
     double lat = 0.0;
     double lng = 0.0;
+    var noteText = _noteController.text.trim();
 
     final optionalCoords = TripPlaceModel.parseCoordinates(
       _coordsController.text,
@@ -1596,8 +1924,30 @@ class _AddPlaceDialogState extends State<_AddPlaceDialog> {
     } else if (_selectedCandidate != null) {
       lat = _selectedCandidate!.latitude;
       lng = _selectedCandidate!.longitude;
+    } else if (widget.initialLatLng != null) {
+      lat = widget.initialLatLng!.latitude;
+      lng = widget.initialLatLng!.longitude;
+    } else {
+      setState(() => _isSaving = true);
+      try {
+        final autoMatch = await PlaceLookupService.geocodeBestMatch(
+          name,
+          areaHint: noteText,
+          destinationHint: widget.defaultArea,
+          biasLat: widget.biasLatLng?.$1,
+          biasLon: widget.biasLatLng?.$2,
+        ).timeout(const Duration(seconds: 5));
+        if (autoMatch != null) {
+          lat = autoMatch.latitude;
+          lng = autoMatch.longitude;
+          if (noteText.isEmpty) {
+            noteText = autoMatch.areaSummary;
+          }
+        }
+      } catch (_) {}
     }
 
+    if (!mounted) return;
     Navigator.of(context).pop(
       _NewPlaceInput(
         name: name,
@@ -1605,9 +1955,7 @@ class _AddPlaceDialogState extends State<_AddPlaceDialog> {
         longitude: lng,
         category: _category,
         dayNumber: _dayNumber,
-        note: _noteController.text.trim().isNotEmpty
-            ? _noteController.text.trim()
-            : null,
+        note: noteText.isNotEmpty ? noteText : null,
         visited: _visited,
       ),
     );
@@ -1617,7 +1965,9 @@ class _AddPlaceDialogState extends State<_AddPlaceDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return AlertDialog(
-      title: const Text('Add trip stop'),
+      title: Text(
+        widget.initialLatLng != null ? 'Pin dropped location' : 'Add trip stop',
+      ),
       content: SizedBox(
         width: 360,
         child: SingleChildScrollView(
@@ -1625,17 +1975,36 @@ class _AddPlaceDialogState extends State<_AddPlaceDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (_isReverseGeocoding)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      SizedBox(width: 8),
+                      Text(
+                        'Detecting place name...',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
               TextField(
                 key: const Key('place_name_field'),
                 controller: _nameController,
                 textCapitalization: TextCapitalization.words,
+                onChanged: (_) => _userEditedName = true,
                 decoration: InputDecoration(
                   labelText: 'Place name *',
                   hintText: 'e.g. Baga Beach, Chapora Fort',
                   suffixIcon: IconButton(
                     key: const Key('search_place_map_btn'),
-                    tooltip: 'Search location online (optional)',
-                    onPressed: _isSearching ? null : _searchPlace,
+                    tooltip: 'Search location on map',
+                    onPressed: (_isSearching || _isSaving) ? null : _searchPlace,
                     icon: _isSearching
                         ? const SizedBox(
                             width: 18,
@@ -1780,7 +2149,7 @@ class _AddPlaceDialogState extends State<_AddPlaceDialog> {
                     controller: _coordsController,
                     decoration: const InputDecoration(
                       labelText: 'Google Maps link or coordinates (optional)',
-                      hintText: 'Only needed for exact distance hops',
+                      hintText: 'Auto-detected online when left blank',
                       isDense: true,
                     ),
                   ),
@@ -1801,13 +2170,22 @@ class _AddPlaceDialogState extends State<_AddPlaceDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
         FilledButton(
           key: const Key('confirm_add_place_pin_btn'),
-          onPressed: _savePlace,
-          child: const Text('Save stop'),
+          onPressed: _isSaving ? null : _savePlace,
+          child: _isSaving
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Text('Save stop'),
         ),
       ],
     );
