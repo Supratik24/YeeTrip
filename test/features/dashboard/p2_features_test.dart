@@ -275,6 +275,65 @@ void main() {
       expect(find.textContaining('Solang Ridge'), findsOneWidget);
       expect(find.textContaining('Old Manali Cafe'), findsOneWidget);
     });
+
+    test('buildNavigationUri and buildRouteUri preserve 1->2->3->4 order', () {
+      final stops = [
+        TripPlaceModel(
+          id: 'p1',
+          tripId: 'trip-p2',
+          name: 'Stop 1',
+          latitude: 15.555300,
+          longitude: 73.751700,
+          createdAt: DateTime(2026, 12, 1, 9),
+        ),
+        TripPlaceModel(
+          id: 'p2',
+          tripId: 'trip-p2',
+          name: 'Stop 2',
+          latitude: 15.580100,
+          longitude: 73.740200,
+          createdAt: DateTime(2026, 12, 1, 10),
+        ),
+        TripPlaceModel(
+          id: 'p3',
+          tripId: 'trip-p2',
+          name: 'Stop 3',
+          latitude: 15.595000,
+          longitude: 73.738000,
+          createdAt: DateTime(2026, 12, 1, 11),
+        ),
+        TripPlaceModel(
+          id: 'p4',
+          tripId: 'trip-p2',
+          name: 'Stop 4',
+          latitude: 15.610000,
+          longitude: 73.735000,
+          createdAt: DateTime(2026, 12, 1, 12),
+        ),
+      ];
+
+      final navUri = stops.first.buildNavigationUri();
+      expect(navUri.path, equals('/maps/dir/'));
+      expect(navUri.queryParameters['api'], equals('1'));
+      expect(navUri.queryParameters['destination'], equals('15.555300,73.751700'));
+      expect(navUri.queryParameters['travelmode'], equals('driving'));
+
+      final routeFromGps = TripPlaceModel.buildRouteUri(
+        stops,
+        startFromCurrentLocation: true,
+      )!;
+      expect(routeFromGps.path, equals('/maps/dir/'));
+      expect(routeFromGps.queryParameters.containsKey('origin'), isFalse);
+      expect(
+        routeFromGps.queryParameters['waypoints'],
+        equals('15.555300,73.751700|15.580100,73.740200|15.595000,73.738000'),
+      );
+      expect(
+        routeFromGps.queryParameters['destination'],
+        equals('15.610000,73.735000'),
+      );
+      expect(routeFromGps.queryParameters['travelmode'], equals('driving'));
+    });
   });
 
   group('Recurring Expenses UI', () {
