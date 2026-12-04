@@ -56,6 +56,8 @@ dependencies:
   mobile_scanner: ^7.5.0
   flutter_local_notifications: ^23.0.4
   timezone: ^0.11.2
+  flutter_map: ^8.4.0
+  latlong2: ^0.10.1
 
 dev_dependencies:
   flutter_test:
