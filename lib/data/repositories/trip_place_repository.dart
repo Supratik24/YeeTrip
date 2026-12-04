@@ -19,6 +19,12 @@ abstract class TripPlaceRepository {
     bool visited = true,
     DateTime? createdAt,
   });
+  Future<void> updatePlaceCoordinates({
+    required String placeId,
+    required double latitude,
+    required double longitude,
+    String? addressNote,
+  });
   Future<void> toggleVisited(String placeId, bool visited);
   Future<void> deletePlace(String placeId);
 }
@@ -57,7 +63,7 @@ class DriftTripPlaceRepository implements TripPlaceRepository {
           ..where((p) => p.tripId.equals(tripId))
           ..orderBy([
             (p) => OrderingTerm.asc(p.dayNumber),
-            (p) => OrderingTerm.desc(p.createdAt),
+            (p) => OrderingTerm.asc(p.createdAt),
           ]))
         .get();
     return rows.map(_mapRow).toList();
@@ -69,7 +75,7 @@ class DriftTripPlaceRepository implements TripPlaceRepository {
           ..where((p) => p.tripId.equals(tripId))
           ..orderBy([
             (p) => OrderingTerm.asc(p.dayNumber),
-            (p) => OrderingTerm.desc(p.createdAt),
+            (p) => OrderingTerm.asc(p.createdAt),
           ]))
         .watch()
         .map((rows) => rows.map(_mapRow).toList());
@@ -107,6 +113,24 @@ class DriftTripPlaceRepository implements TripPlaceRepository {
         );
     _notifyTripsChanged();
     return id;
+  }
+
+  @override
+  Future<void> updatePlaceCoordinates({
+    required String placeId,
+    required double latitude,
+    required double longitude,
+    String? addressNote,
+  }) async {
+    await (_db.update(_db.tripPlaces)..where((p) => p.id.equals(placeId))).write(
+      TripPlacesCompanion(
+        latitude: Value(latitude),
+        longitude: Value(longitude),
+        addressNote: addressNote != null && addressNote.trim().isNotEmpty
+            ? Value(addressNote.trim())
+            : const Value.absent(),
+      ),
+    );
   }
 
   @override
