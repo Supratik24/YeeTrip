@@ -332,6 +332,11 @@ class _JoinTripDialogState extends ConsumerState<JoinTripDialog> {
           );
         }
       }
+      if (lanHost != null && lanHost.isNotEmpty) {
+        await engine.attachLanHost(trip.id, lanHost);
+      } else if (engine.hasLiveTransport(trip.id)) {
+        engine.scheduleAutoSync(trip.id);
+      }
 
       // Save confirmed mandatory UPI to profile & sync across local trips
       await auth.updateProfile(defaultUpiVpa: upi);
