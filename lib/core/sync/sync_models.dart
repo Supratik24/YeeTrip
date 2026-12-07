@@ -99,6 +99,8 @@ class TripSyncRoom {
   final DateTime? lastSyncedAt;
   final SyncStatus status;
   final int pendingChangesCount;
+  final String? lanHost;
+  final bool wifiServerEnabled;
 
   const TripSyncRoom({
     required this.tripId,
@@ -107,7 +109,11 @@ class TripSyncRoom {
     this.lastSyncedAt,
     this.status = SyncStatus.synced,
     this.pendingChangesCount = 0,
+    this.lanHost,
+    this.wifiServerEnabled = false,
   });
+
+  bool get hasLanPeer => lanHost != null && lanHost!.trim().isNotEmpty;
 
   TripSyncRoom copyWith({
     String? tripId,
@@ -116,6 +122,9 @@ class TripSyncRoom {
     DateTime? lastSyncedAt,
     SyncStatus? status,
     int? pendingChangesCount,
+    String? lanHost,
+    bool clearLanHost = false,
+    bool? wifiServerEnabled,
   }) {
     return TripSyncRoom(
       tripId: tripId ?? this.tripId,
@@ -125,6 +134,8 @@ class TripSyncRoom {
       status: status ?? this.status,
       pendingChangesCount:
           pendingChangesCount ?? this.pendingChangesCount,
+      lanHost: clearLanHost ? null : (lanHost ?? this.lanHost),
+      wifiServerEnabled: wifiServerEnabled ?? this.wifiServerEnabled,
     );
   }
 
@@ -135,6 +146,9 @@ class TripSyncRoom {
         'lastSyncedAt': lastSyncedAt?.toUtc().toIso8601String(),
         'status': status.name,
         'pendingChangesCount': pendingChangesCount,
+        if (lanHost != null && lanHost!.trim().isNotEmpty)
+          'lanHost': lanHost!.trim(),
+        if (wifiServerEnabled) 'wifiServerEnabled': true,
       };
 
   factory TripSyncRoom.fromJson(Map<String, dynamic> json) {
@@ -150,6 +164,8 @@ class TripSyncRoom {
         orElse: () => SyncStatus.synced,
       ),
       pendingChangesCount: json['pendingChangesCount'] as int? ?? 0,
+      lanHost: json['lanHost'] as String?,
+      wifiServerEnabled: json['wifiServerEnabled'] as bool? ?? false,
     );
   }
 }
