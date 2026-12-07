@@ -37,9 +37,13 @@ abstract class RecurringExpenseRepository {
 class DriftRecurringExpenseRepository implements RecurringExpenseRepository {
   final AppDatabase _db;
   final Uuid _uuid;
+  final ExpenseSyncHook? _onExpenseMutated;
 
-  DriftRecurringExpenseRepository(this._db, [Uuid? uuid])
-      : _uuid = uuid ?? const Uuid();
+  DriftRecurringExpenseRepository(
+    this._db, [
+    Uuid? uuid,
+    this._onExpenseMutated,
+  ]) : _uuid = uuid ?? const Uuid();
 
   static String encodeSplits(List<ExpenseSplitModel> splits) {
     return jsonEncode(
@@ -224,6 +228,7 @@ class DriftRecurringExpenseRepository implements RecurringExpenseRepository {
     if (cappedTarget <= rule.generatedDaysCount) return 0;
 
     var created = 0;
+    final createdPayloads = <({String id, Map<String, dynamic> data})>[];
     await _db.transaction(() async {
       for (int day = rule.generatedDaysCount + 1; day <= cappedTarget; day++) {
         final marker = 'recurring:${rule.id}:day$day';
@@ -240,6 +245,10 @@ class DriftRecurringExpenseRepository implements RecurringExpenseRepository {
         final desc = rule.totalDays > 1
             ? '${rule.description} (Day $day/${rule.totalDays})'
             : rule.description;
+        final combinedTags = DriftExpenseRepository.normalizeTags([
+          ...rule.tags,
+          'recurring',
+        ]);
 
         await _db.into(_db.expenses).insert(
               ExpensesCompanion.insert(
@@ -254,12 +263,7 @@ class DriftRecurringExpenseRepository implements RecurringExpenseRepository {
                 confirmed: const Value(true),
                 createdAt: occurrenceDate,
                 notes: Value(rule.notes),
-                tagsJson: Value(
-                  DriftExpenseRepository.encodeTags([
-                    ...rule.tags,
-                    'recurring',
-                  ]),
-                ),
+                tagsJson: Value(DriftExpenseRepository.encodeTags(combinedTags)),
               ),
             );
 
@@ -272,6 +276,27 @@ class DriftRecurringExpenseRepository implements RecurringExpenseRepository {
                 ),
               );
         }
+        createdPayloads.add((
+          id: expenseId,
+          data: {
+            'description': desc,
+            'amountPaise': rule.amountPaise,
+            'category': rule.category,
+            'paidBy': rule.paidBy,
+            'source': 'recurring',
+            'confirmed': true,
+            'upiTxnId': marker,
+            if (rule.notes != null) 'notes': rule.notes,
+            'tags': combinedTags,
+            'createdAt': occurrenceDate.toUtc().toIso8601String(),
+            'splits': rule.splits
+                .map((s) => {
+                      'travelerId': s.travelerId,
+                      'sharePaise': s.sharePaise,
+                    })
+                .toList(),
+          },
+        ));
         created++;
       }
 
@@ -283,6 +308,15 @@ class DriftRecurringExpenseRepository implements RecurringExpenseRepository {
         ),
       );
     });
+
+    for (final item in createdPayloads) {
+      _onExpenseMutated?.call(
+        tripId: rule.tripId,
+        expenseId: item.id,
+        isDelete: false,
+        data: item.data,
+      );
+    }
 
     return created;
   }
