@@ -5,11 +5,21 @@ import 'dart:io';
 import 'remote_sync_repository.dart';
 import 'sync_models.dart';
 
-/// Lightweight on-device HTTP server enabling short clickable `http://<ip>:<port>/join`
-/// invites on the same Wi-Fi network or mobile hotspot with zero internet or cloud server.
+typedef LiveSnapshotLoader = Future<RemoteTripSnapshot?> Function(String tripId);
+typedef LivePushReceiver = Future<SyncReport> Function(
+  String tripId,
+  List<SyncQueueItem> items,
+);
+
+/// On-device HTTP server enabling same-Wi-Fi/Hotspot trip joining AND live
+/// bidirectional expense/traveler synchronization between devices without internet.
 class LocalShareServer {
+  static const int preferredPort = 48273;
+
   HttpServer? _server;
   RemoteTripSnapshot? _activeSnapshot;
+  LiveSnapshotLoader? _onSnapshotRequested;
+  LivePushReceiver? _onPushItems;
   String? _localIp;
 
   bool get isRunning => _server != null && _activeSnapshot != null;
@@ -23,34 +33,74 @@ class LocalShareServer {
   String? get clickableJoinUrl =>
       hostAddress != null ? 'http://$hostAddress/join' : null;
 
-  /// Starts or updates the active shared snapshot on a local HTTP port.
-  Future<String?> start(RemoteTripSnapshot snapshot) async {
+  /// Starts or updates the active shared server on a stable preferred port
+  /// (falling back to an OS ephemeral port if occupied).
+  Future<String?> start(
+    RemoteTripSnapshot snapshot, {
+    LiveSnapshotLoader? onSnapshotRequested,
+    LivePushReceiver? onPushItems,
+  }) async {
     _activeSnapshot = snapshot;
-    _localIp ??= await findLocalIpv4Address();
+    if (onSnapshotRequested != null) {
+      _onSnapshotRequested = onSnapshotRequested;
+    }
+    if (onPushItems != null) {
+      _onPushItems = onPushItems;
+    }
+
+    _localIp = await findLocalIpv4Address() ?? _localIp;
     if (_localIp == null) {
       return null;
     }
 
     if (_server == null) {
-      _server = await HttpServer.bind(InternetAddress.anyIPv4, 0);
+      try {
+        _server = await HttpServer.bind(InternetAddress.anyIPv4, preferredPort);
+      } catch (_) {
+        _server = await HttpServer.bind(InternetAddress.anyIPv4, 0);
+      }
       unawaited(_serveRequests(_server!));
     }
     return clickableJoinUrl;
+  }
+
+  void updateLiveSnapshot(RemoteTripSnapshot snapshot) {
+    if (_activeSnapshot?.trip.tripId == snapshot.trip.tripId) {
+      _activeSnapshot = snapshot;
+    }
   }
 
   Future<void> stop() async {
     final s = _server;
     _server = null;
     _activeSnapshot = null;
+    _onSnapshotRequested = null;
+    _onPushItems = null;
     if (s != null) {
       await s.close(force: true);
     }
   }
 
+  Future<RemoteTripSnapshot?> _resolveLiveSnapshot() async {
+    final snap = _activeSnapshot;
+    if (snap == null) return null;
+    final loader = _onSnapshotRequested;
+    if (loader != null) {
+      try {
+        final fresh = await loader(snap.trip.tripId);
+        if (fresh != null) {
+          _activeSnapshot = fresh;
+          return fresh;
+        }
+      } catch (_) {}
+    }
+    return snap;
+  }
+
   Future<void> _serveRequests(HttpServer server) async {
     await for (final request in server) {
       try {
-        final snap = _activeSnapshot;
+        final snap = await _resolveLiveSnapshot();
         if (snap == null) {
           request.response
             ..statusCode = HttpStatus.notFound
@@ -60,18 +110,55 @@ class LocalShareServer {
         }
 
         final path = request.uri.path;
-        if (path == '/trip' || path == '/trip.json') {
+        if (path == '/sync/push' && request.method.toUpperCase() == 'POST') {
+          final bodyStr = await utf8.decodeStream(request);
+          final decoded = jsonDecode(bodyStr);
+          if (decoded is! Map) {
+            request.response
+              ..statusCode = HttpStatus.badRequest
+              ..write('Invalid sync payload');
+            await request.response.close();
+            continue;
+          }
+          final tripId = (decoded['tripId'] as String?) ?? snap.trip.tripId;
+          final rawItems = decoded['items'] as List? ?? const [];
+          final items = rawItems
+              .whereType<Map>()
+              .map((m) => SyncQueueItem.fromJson(Map<String, dynamic>.from(m)))
+              .toList();
+
+          SyncReport report;
+          final pushFn = _onPushItems;
+          if (pushFn != null) {
+            report = await pushFn(tripId, items);
+          } else {
+            report = SyncReport(
+              success: false,
+              message: 'Host sync receiver unavailable',
+              timestamp: DateTime.now().toUtc(),
+            );
+          }
+          final latest = await _resolveLiveSnapshot() ?? snap;
           request.response
             ..statusCode = HttpStatus.ok
             ..headers.contentType = ContentType.json
             ..write(
               jsonEncode({
-                'inviteCode': snap.inviteCode,
-                'trip': snap.trip.toJson(),
-                'travelers': snap.travelers.map((t) => t.toJson()).toList(),
-                'expenses': snap.expenses.map((e) => e.toJson()).toList(),
+                'success': report.success,
+                'message': report.message,
+                'itemsPushed': report.itemsPushed,
+                'conflictsResolved': report.conflictsResolved,
+                'snapshot': _snapshotToJson(latest),
               }),
             );
+          await request.response.close();
+        } else if (path == '/trip' ||
+            path == '/trip.json' ||
+            path == '/sync/pull') {
+          request.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType.json
+            ..write(jsonEncode(_snapshotToJson(snap)));
           await request.response.close();
         } else {
           final host = hostAddress ?? '';
@@ -110,12 +197,12 @@ class LocalShareServer {
 </head>
 <body>
   <div class="card">
-    <div class="badge">YEETRIP INVITE</div>
+    <div class="badge">YEETRIP LIVE SYNC</div>
     <h1>$tripName</h1>
     <p>${snap.travelers.length} travelers • ${snap.expenses.length} expenses synced</p>
     <div class="code">$code</div>
     <a class="btn" href="$deepLink">Open in YeeTrip App</a>
-    <p style="margin-top:16px;font-size:12px;color:#94a3b8;">Or paste <code>$host</code> / code inside YeeTrip → Join Trip.</p>
+    <p style="margin-top:16px;font-size:12px;color:#94a3b8;">Or paste <code>http://$host/join</code> in YeeTrip → Join Trip.</p>
   </div>
 </body>
 </html>
@@ -130,42 +217,118 @@ class LocalShareServer {
     }
   }
 
-  /// Fetches a [RemoteTripSnapshot] from another YeeTrip device on the same Wi-Fi/Hotspot.
-  static Future<RemoteTripSnapshot> fetchFromHost(String hostPort) async {
-    final cleaned = hostPort
+  static Map<String, dynamic> _snapshotToJson(RemoteTripSnapshot snap) => {
+        'inviteCode': snap.inviteCode,
+        'trip': snap.trip.toJson(),
+        'travelers': snap.travelers.map((t) => t.toJson()).toList(),
+        'expenses': snap.expenses.map((e) => e.toJson()).toList(),
+      };
+
+  static RemoteTripSnapshot _snapshotFromJson(Map<String, dynamic> map) {
+    return RemoteTripSnapshot(
+      inviteCode: (map['inviteCode'] as String).toUpperCase(),
+      trip: SyncEntityRecord.fromJson(
+        Map<String, dynamic>.from(map['trip'] as Map),
+      ),
+      travelers: (map['travelers'] as List? ?? const [])
+          .whereType<Map>()
+          .map((e) => SyncEntityRecord.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      expenses: (map['expenses'] as List? ?? const [])
+          .whereType<Map>()
+          .map((e) => SyncEntityRecord.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+    );
+  }
+
+  static String _normalizeHostPort(String hostPort) {
+    return hostPort
         .trim()
         .replaceFirst(RegExp(r'^https?://', caseSensitive: false), '')
         .split('/')
         .first;
+  }
+
+  /// Fetches a [RemoteTripSnapshot] from another YeeTrip device on the same Wi-Fi/Hotspot.
+  static Future<RemoteTripSnapshot> fetchFromHost(String hostPort) async {
+    final cleaned = _normalizeHostPort(hostPort);
     final uri = Uri.parse('http://$cleaned/trip');
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
       final req = await client.getUrl(uri);
-      final res = await req.close();
+      final res = await req.close().timeout(const Duration(seconds: 6));
       if (res.statusCode < 200 || res.statusCode >= 300) {
         throw Exception('Wi-Fi host returned HTTP ${res.statusCode}');
       }
       final raw = await utf8.decodeStream(res);
       final map = jsonDecode(raw) as Map<String, dynamic>;
-      return RemoteTripSnapshot(
-        inviteCode: (map['inviteCode'] as String).toUpperCase(),
-        trip: SyncEntityRecord.fromJson(
-          Map<String, dynamic>.from(map['trip'] as Map),
-        ),
-        travelers: (map['travelers'] as List)
-            .map(
-              (e) => SyncEntityRecord.fromJson(
-                Map<String, dynamic>.from(e as Map),
-              ),
-            )
-            .toList(),
-        expenses: (map['expenses'] as List)
-            .map(
-              (e) => SyncEntityRecord.fromJson(
-                Map<String, dynamic>.from(e as Map),
-              ),
-            )
-            .toList(),
+      return _snapshotFromJson(map);
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Pulls latest trip/travelers/expenses snapshot from Host Phone on same Wi-Fi/Hotspot.
+  static Future<RemoteTripSnapshot?> pullFromHost(String hostPort) async {
+    try {
+      final cleaned = _normalizeHostPort(hostPort);
+      final uri = Uri.parse('http://$cleaned/sync/pull');
+      final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
+      try {
+        final req = await client.getUrl(uri);
+        final res = await req.close().timeout(const Duration(seconds: 5));
+        if (res.statusCode < 200 || res.statusCode >= 300) return null;
+        final raw = await utf8.decodeStream(res);
+        final map = jsonDecode(raw) as Map<String, dynamic>;
+        return _snapshotFromJson(map);
+      } finally {
+        client.close();
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Pushes queued local expense/traveler changes to Host Phone on same Wi-Fi/Hotspot.
+  static Future<SyncReport> pushToHost(
+    String hostPort, {
+    required String tripId,
+    required List<SyncQueueItem> items,
+  }) async {
+    final cleaned = _normalizeHostPort(hostPort);
+    final uri = Uri.parse('http://$cleaned/sync/push');
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final req = await client.postUrl(uri);
+      req.headers.contentType = ContentType.json;
+      req.write(
+        jsonEncode({
+          'tripId': tripId,
+          'items': items.map((i) => i.toJson()).toList(),
+        }),
+      );
+      final res = await req.close().timeout(const Duration(seconds: 6));
+      final raw = await utf8.decodeStream(res);
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        return SyncReport(
+          success: false,
+          message: 'Wi-Fi host sync failed (HTTP ${res.statusCode})',
+          timestamp: DateTime.now().toUtc(),
+        );
+      }
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      return SyncReport(
+        success: map['success'] as bool? ?? true,
+        message: map['message'] as String? ?? 'Synced over Wi-Fi',
+        itemsPushed: map['itemsPushed'] as int? ?? items.length,
+        conflictsResolved: map['conflictsResolved'] as int? ?? 0,
+        timestamp: DateTime.now().toUtc(),
+      );
+    } catch (e) {
+      return SyncReport(
+        success: false,
+        message: 'Could not reach Wi-Fi host ($cleaned): $e',
+        timestamp: DateTime.now().toUtc(),
       );
     } finally {
       client.close();
