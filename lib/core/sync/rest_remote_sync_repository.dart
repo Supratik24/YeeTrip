@@ -3,21 +3,21 @@ import 'dart:io';
 import 'dart:math';
 
 import 'conflict_resolver.dart';
+import 'local_share_server.dart';
 import 'remote_sync_repository.dart';
 import 'sync_models.dart';
 import 'sync_room_storage.dart';
 
-/// Persistent + optional HTTPS REST cloud sync repository.
+/// Persistent + HTTPS REST + Same-Wi-Fi/Hotspot P2P sync repository.
 ///
-/// Works in two modes seamlessly:
-/// 1. **Local Persistent Cache (Zero Config)**: Caches shared rooms in
-///    [SyncRoomStorage] (`SharedPreferences`), keeping invite codes alive across
-///    app restarts. Cross-device sharing uses compressed `yeetrip://join?...` QR
-///    codes, share links, and `.yeetrip` invite files.
-/// 2. **Live Cloud Server Mode**: When a Firebase Realtime Database REST URL
+/// Works seamlessly across three modes:
+/// 1. **Live Cloud Server Mode**: When a Firebase Realtime Database REST URL
 ///    (e.g. `https://<project>-default-rtdb.firebaseio.com`) or compatible REST
-///    relay is configured via [updateConfig], short 6-char codes like `GOA-782`
-///    create, join, push, and pull live over HTTPS across devices.
+///    relay is configured via [updateConfig], uses atomic per-entity REST updates
+///    so simultaneous edits from multiple devices never overwrite each other.
+/// 2. **Live Same-Wi-Fi / Hotspot Peer Sync**: When connected to a host device via
+///    [registerLanPeer], pushes & pulls changes directly over local Wi-Fi/Hotspot.
+/// 3. **Local Persistent Cache**: Persists snapshots in [SyncRoomStorage] across restarts.
 class HybridRemoteSyncRepository implements RemoteSyncRepository {
   final SyncRoomStorage _storage;
   final ConflictResolver _resolver;
@@ -30,18 +30,43 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
 
   final Map<String, RemoteTripSnapshot> _cachedByCode = {};
   final Map<String, String> _codeByTripId = {};
+  final Map<String, String> _lanHostByCode = {};
 
   HybridRemoteSyncRepository({
     SyncRoomStorage? storage,
     ConflictResolver? resolver,
     Random? random,
     this._httpClient,
+    CloudBackendConfig? initialConfig,
   })  : _storage = storage ?? SharedPrefsSyncRoomStorage(),
         _resolver = resolver ?? const ConflictResolver(),
-        _random = random ?? Random.secure();
+        _random = random ?? Random.secure(),
+        _config = initialConfig ??
+            (storage is SharedPrefsSyncRoomStorage || storage == null
+                ? SharedPrefsSyncRoomStorage.defaultCloudConfig
+                : const CloudBackendConfig());
 
   CloudBackendConfig get config => _config;
   bool get hasCloudBackend => _config.isConfigured;
+
+  bool hasLiveTransportForCode(String code) {
+    if (hasCloudBackend) return true;
+    final host = _lanHostByCode[code.trim().toUpperCase()];
+    return host != null && host.trim().isNotEmpty;
+  }
+
+  void registerLanPeer(String inviteCode, String? lanHost) {
+    final normalized = inviteCode.trim().toUpperCase();
+    final host = lanHost?.trim();
+    if (host == null || host.isEmpty) {
+      _lanHostByCode.remove(normalized);
+    } else {
+      _lanHostByCode[normalized] = host;
+    }
+  }
+
+  String? lanHostForCode(String inviteCode) =>
+      _lanHostByCode[inviteCode.trim().toUpperCase()];
 
   @override
   bool get isOnline => _isOnline;
@@ -59,6 +84,13 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
     for (final entry in cached.entries) {
       _cachedByCode[entry.key.toUpperCase()] = entry.value;
       _codeByTripId[entry.value.trip.tripId] = entry.key.toUpperCase();
+    }
+    final rooms = await _storage.loadRooms();
+    for (final room in rooms.values) {
+      if (room.hasLanPeer) {
+        _lanHostByCode[room.inviteCode.trim().toUpperCase()] =
+            room.lanHost!.trim();
+      }
     }
   }
 
@@ -82,7 +114,7 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
     return '$prefix-$num';
   }
 
-  /// Registers/refreshes a snapshot in local cache (and pushes to REST if configured).
+  /// Registers/refreshes a snapshot in local cache.
   Future<void> cacheSnapshot(RemoteTripSnapshot snapshot) async {
     await _ensureInitialized();
     final code = snapshot.inviteCode.trim().toUpperCase();
@@ -112,9 +144,26 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
 
     String code = _codeByTripId[tripId] ?? '';
     if (code.isEmpty) {
-      do {
+      for (var attempt = 0; attempt < 8; attempt++) {
+        final candidate = generateInviteCode(tripName);
+        if (_cachedByCode.containsKey(candidate)) continue;
+        if (hasCloudBackend) {
+          final taken = await _getRoomFromRest(candidate);
+          if (taken != null) continue;
+        }
+        code = candidate;
+        break;
+      }
+      if (code.isEmpty) {
         code = generateInviteCode(tripName);
-      } while (_cachedByCode.containsKey(code));
+      }
+    } else if (hasCloudBackend) {
+      // Room already exists locally: never clobber existing remote room data.
+      final existingRemote = await _getRoomFromRest(code);
+      if (existingRemote != null) {
+        await cacheSnapshot(existingRemote);
+        return code;
+      }
     }
 
     final snapshot = RemoteTripSnapshot(
@@ -150,6 +199,15 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
       }
     }
 
+    final lanHost = _lanHostByCode[normalizedCode];
+    if (lanHost != null && lanHost.isNotEmpty) {
+      final peerSnap = await LocalShareServer.pullFromHost(lanHost);
+      if (peerSnap != null) {
+        await cacheSnapshot(peerSnap);
+        return peerSnap;
+      }
+    }
+
     return _cachedByCode[normalizedCode];
   }
 
@@ -164,9 +222,24 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
     await _ensureInitialized();
 
     final normalizedCode = inviteCode.trim().toUpperCase();
-    RemoteTripSnapshot? current =
+    final lanHost = _lanHostByCode[normalizedCode];
+
+    // If using Same-Wi-Fi/Hotspot peer (without Firebase REST URL), push directly
+    // to Host Phone's live HTTP endpoint.
+    if (!hasCloudBackend && lanHost != null && lanHost.isNotEmpty) {
+      final report = await LocalShareServer.pushToHost(
+        lanHost,
+        tripId: queueItems.isNotEmpty ? queueItems.first.tripId : '',
+        items: queueItems,
+      );
+      if (!report.success) {
+        return report;
+      }
+    }
+
+    final remoteBefore =
         hasCloudBackend ? await _getRoomFromRest(normalizedCode) : null;
-    current ??= _cachedByCode[normalizedCode];
+    final current = remoteBefore ?? _cachedByCode[normalizedCode];
 
     if (current == null) {
       return SyncReport(
@@ -184,6 +257,7 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
       for (final e in current.expenses) e.entityId: e,
     };
 
+    final restUpdates = <SyncEntityRecord>[];
     int applied = 0;
     int conflicts = 0;
 
@@ -206,6 +280,7 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
           );
           if (winner == ConflictWinner.remote) {
             tripRecord = incoming;
+            restUpdates.add(incoming);
             applied++;
           } else {
             conflicts++;
@@ -217,6 +292,7 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
               _resolver.resolveWinner(local: existing, remote: incoming) ==
                   ConflictWinner.remote) {
             travelersMap[item.entityId] = incoming;
+            restUpdates.add(incoming);
             applied++;
           } else {
             conflicts++;
@@ -226,13 +302,16 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
           final existing = expensesMap[item.entityId];
           if (existing == null) {
             expensesMap[item.entityId] = incoming;
+            restUpdates.add(incoming);
             applied++;
           } else if (item.operation == SyncOperationType.delete) {
-            expensesMap[item.entityId] = existing.copyWith(
+            final tombstone = existing.copyWith(
               isDeleted: true,
               version: existing.version + 1,
               updatedAt: item.updatedAt,
             );
+            expensesMap[item.entityId] = tombstone;
+            restUpdates.add(tombstone);
             applied++;
           } else {
             final winner = _resolver.resolveWinner(
@@ -241,6 +320,7 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
             );
             if (winner == ConflictWinner.remote) {
               expensesMap[item.entityId] = incoming;
+              restUpdates.add(incoming);
               applied++;
             } else {
               conflicts++;
@@ -262,14 +342,24 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
 
     await cacheSnapshot(updated);
     if (hasCloudBackend) {
-      await _putRoomToRest(updated);
+      if (remoteBefore == null) {
+        // First time creating this room remotely -> write full snapshot node
+        await _putRoomToRest(updated);
+      } else {
+        // Room already exists -> atomic per-entity writes prevent multi-phone race overwrites!
+        for (final rec in restUpdates) {
+          await _putEntityToRest(normalizedCode, rec);
+        }
+      }
     }
 
     return SyncReport(
       success: true,
       message: hasCloudBackend
-          ? 'Synced $applied changes to cloud ($conflicts conflicts)'
-          : 'Saved $applied changes locally ($conflicts conflicts)',
+          ? 'Synced $applied change(s) to cloud'
+          : (lanHost != null && lanHost.isNotEmpty
+              ? 'Synced $applied change(s) over Wi-Fi'
+              : 'Saved $applied change(s) locally ($conflicts conflicts)'),
       itemsPushed: applied,
       conflictsResolved: conflicts,
       timestamp: DateTime.now().toUtc(),
@@ -287,39 +377,84 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
     await _ensureInitialized();
 
     final normalizedCode = inviteCode.trim().toUpperCase();
-    final snap = hasCloudBackend
-        ? (await _getRoomFromRest(normalizedCode) ??
-            _cachedByCode[normalizedCode])
-        : _cachedByCode[normalizedCode];
+    RemoteTripSnapshot? snap;
+    if (hasCloudBackend) {
+      snap = await _getRoomFromRest(normalizedCode, includeDeleted: true) ??
+          _cachedByCode[normalizedCode];
+    } else {
+      final lanHost = _lanHostByCode[normalizedCode];
+      if (lanHost != null && lanHost.isNotEmpty) {
+        snap = await LocalShareServer.pullFromHost(lanHost);
+      }
+      snap ??= _cachedByCode[normalizedCode];
+    }
     if (snap == null) return [];
 
     await cacheSnapshot(snap);
 
+    // Tolerate up to 10 minutes of clock drift between phones when filtering by `since`.
+    final skewCutoff = since?.subtract(const Duration(minutes: 10));
+
     final changes = <SyncEntityRecord>[];
-    if (since == null || !snap.trip.updatedAt.isBefore(since)) {
+    if (skewCutoff == null || !snap.trip.updatedAt.isBefore(skewCutoff)) {
       changes.add(snap.trip);
     }
     for (final t in snap.travelers) {
-      if (since == null || !t.updatedAt.isBefore(since)) {
+      if (skewCutoff == null || !t.updatedAt.isBefore(skewCutoff)) {
         changes.add(t);
       }
     }
     for (final e in snap.expenses) {
-      if (since == null || !e.updatedAt.isBefore(since)) {
+      if (skewCutoff == null || !e.updatedAt.isBefore(skewCutoff)) {
         changes.add(e);
       }
     }
     return changes;
   }
 
-  Uri _buildRoomUri(String code) {
+  Uri _buildRoomUri(String code, {String? childPath}) {
     final base = _config.normalizedUrl;
     final token = _config.authToken?.trim();
-    final path = '$base/yeetrip_rooms/$code.json';
+    final suffix = childPath != null ? '/$childPath' : '';
+    final path = '$base/yeetrip_rooms/$code$suffix.json';
     if (token != null && token.isNotEmpty) {
       return Uri.parse('$path?auth=${Uri.encodeQueryComponent(token)}');
     }
     return Uri.parse(path);
+  }
+
+  Future<void> _putEntityToRest(String code, SyncEntityRecord record) async {
+    final String childPath;
+    switch (record.entityType) {
+      case SyncEntityType.trip:
+        childPath = 'trip';
+        break;
+      case SyncEntityType.traveler:
+        childPath = 'travelers/${record.entityId}';
+        break;
+      case SyncEntityType.expense:
+        childPath = 'expenses/${record.entityId}';
+        break;
+      case SyncEntityType.categoryAllocation:
+        return;
+    }
+
+    final client = _httpClient ?? HttpClient();
+    client.connectionTimeout = const Duration(seconds: 10);
+    try {
+      final req = await client.putUrl(_buildRoomUri(code, childPath: childPath));
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode(record.toJson()));
+      final res = await req.close().timeout(const Duration(seconds: 10));
+      await res.drain<void>();
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        throw Exception('Cloud server returned HTTP ${res.statusCode}');
+      }
+    } finally {
+      if (_httpClient == null) {
+        client.close();
+      }
+    }
   }
 
   Future<void> _putRoomToRest(RemoteTripSnapshot snapshot) async {
@@ -340,7 +475,7 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
         'updatedAt': DateTime.now().toUtc().toIso8601String(),
       });
       req.write(body);
-      final res = await req.close();
+      final res = await req.close().timeout(const Duration(seconds: 10));
       await res.drain<void>();
       if (res.statusCode < 200 || res.statusCode >= 300) {
         throw Exception('Cloud server returned HTTP ${res.statusCode}');
@@ -352,12 +487,15 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
     }
   }
 
-  Future<RemoteTripSnapshot?> _getRoomFromRest(String code) async {
+  Future<RemoteTripSnapshot?> _getRoomFromRest(
+    String code, {
+    bool includeDeleted = false,
+  }) async {
     final client = _httpClient ?? HttpClient();
     client.connectionTimeout = const Duration(seconds: 10);
     try {
       final req = await client.getUrl(_buildRoomUri(code));
-      final res = await req.close();
+      final res = await req.close().timeout(const Duration(seconds: 10));
       final text = await utf8.decodeStream(res);
       if (res.statusCode == 404) return null;
       if (res.statusCode < 200 || res.statusCode >= 300) {
@@ -382,7 +520,7 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
             final rec = SyncEntityRecord.fromJson(
               Map<String, dynamic>.from(val),
             );
-            if (!rec.isDeleted) travelers.add(rec);
+            if (includeDeleted || !rec.isDeleted) travelers.add(rec);
           }
         }
       } else if (rawTr is List) {
@@ -391,7 +529,7 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
             final rec = SyncEntityRecord.fromJson(
               Map<String, dynamic>.from(val),
             );
-            if (!rec.isDeleted) travelers.add(rec);
+            if (includeDeleted || !rec.isDeleted) travelers.add(rec);
           }
         }
       }
@@ -404,7 +542,7 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
             final rec = SyncEntityRecord.fromJson(
               Map<String, dynamic>.from(val),
             );
-            if (!rec.isDeleted) expenses.add(rec);
+            if (includeDeleted || !rec.isDeleted) expenses.add(rec);
           }
         }
       } else if (rawEx is List) {
@@ -413,7 +551,7 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
             final rec = SyncEntityRecord.fromJson(
               Map<String, dynamic>.from(val),
             );
-            if (!rec.isDeleted) expenses.add(rec);
+            if (includeDeleted || !rec.isDeleted) expenses.add(rec);
           }
         }
       }
