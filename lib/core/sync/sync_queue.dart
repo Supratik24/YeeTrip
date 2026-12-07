@@ -6,23 +6,71 @@ class SyncQueue {
 
   List<SyncQueueItem> get allItems => List.unmodifiable(_items);
 
-  /// Enqueues a new sync operation.
+  /// Enqueues a new sync operation, coalescing redundant mutations for the same entity.
   void enqueue(SyncQueueItem item) {
-    // If an earlier update/create exists for the exact same entity and trip,
-    // consolidate if the new operation supersedes it.
     if (item.operation == SyncOperationType.delete) {
-      // If we're deleting something that was only created in the local queue and not synced yet,
-      // we can remove all pending operations for this entity.
-      final existingIndex = _items.indexWhere(
-        (i) => i.entityId == item.entityId && i.operation == SyncOperationType.create,
+      // If deleting something that was only created locally and never synced yet,
+      // cancel all pending operations for this entity.
+      final hasLocalCreate = _items.any(
+        (i) =>
+            i.tripId == item.tripId &&
+            i.entityId == item.entityId &&
+            i.entityType == item.entityType &&
+            i.operation == SyncOperationType.create,
       );
-      if (existingIndex != -1) {
-        _items.removeWhere((i) => i.entityId == item.entityId);
+      if (hasLocalCreate) {
+        _items.removeWhere(
+          (i) =>
+              i.tripId == item.tripId &&
+              i.entityId == item.entityId &&
+              i.entityType == item.entityType,
+        );
         return;
       }
+      _items.removeWhere(
+        (i) =>
+            i.tripId == item.tripId &&
+            i.entityId == item.entityId &&
+            i.entityType == item.entityType,
+      );
+      _items.add(item);
+      return;
+    }
+
+    // Consolidate prior create/update for the same entity while preserving `create`
+    // operation semantics if the entity has never been pushed yet.
+    final idx = _items.indexWhere(
+      (i) =>
+          i.tripId == item.tripId &&
+          i.entityId == item.entityId &&
+          i.entityType == item.entityType,
+    );
+    if (idx != -1) {
+      final prev = _items[idx];
+      _items[idx] = SyncQueueItem(
+        id: item.id,
+        tripId: item.tripId,
+        entityType: item.entityType,
+        entityId: item.entityId,
+        operation: prev.operation == SyncOperationType.create
+            ? SyncOperationType.create
+            : item.operation,
+        version: prev.version + 1,
+        updatedAt: item.updatedAt,
+        payload: item.payload,
+        createdAt: prev.createdAt,
+      );
+      return;
     }
 
     _items.add(item);
+  }
+
+  /// Replaces queue contents cleanly (used when hydrating persisted queue items).
+  void replaceAll(List<SyncQueueItem> items) {
+    _items
+      ..clear()
+      ..addAll(items);
   }
 
   /// Returns all queued operations for a specific trip, ordered by creation time.
