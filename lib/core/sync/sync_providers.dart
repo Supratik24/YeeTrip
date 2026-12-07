@@ -19,11 +19,14 @@ class CloudBackendConfigNotifier extends Notifier<CloudBackendConfig> {
 
   @override
   CloudBackendConfig build() {
+    final storage = ref.read(syncRoomStorageProvider);
     if (!_loaded) {
       _loaded = true;
       _loadAsync();
     }
-    return const CloudBackendConfig();
+    return storage is SharedPrefsSyncRoomStorage
+        ? SharedPrefsSyncRoomStorage.defaultCloudConfig
+        : const CloudBackendConfig();
   }
 
   Future<void> _loadAsync() async {
@@ -62,11 +65,14 @@ final syncEngineProvider = Provider<SyncEngine>((ref) {
   final db = ref.watch(databaseProvider);
   final remote = ref.watch(remoteSyncRepositoryProvider);
   final roomStorage = ref.watch(syncRoomStorageProvider);
-  return SyncEngine(
+  final engine = SyncEngine(
     db: db,
     remoteSync: remote,
     roomStorage: roomStorage,
   );
+  final wifiServer = ref.read(localShareServerProvider);
+  engine.onLiveSnapshotUpdated = wifiServer.updateLiveSnapshot;
+  return engine;
 });
 
 /// Reactive stream of sync room metadata for a trip.
