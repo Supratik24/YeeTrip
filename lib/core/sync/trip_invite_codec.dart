@@ -176,7 +176,9 @@ class TripInviteCodec {
     RemoteTripSnapshot snapshot, {
     bool includeExpenses = true,
     int maxLength = defaultMaxQrUriLength,
+    String? lanHost,
   }) {
+    final cleanHost = lanHost?.trim().isNotEmpty == true ? lanHost!.trim() : null;
     final totalExpenses = snapshot.expenses.length;
     if (!includeExpenses) {
       final compactUri = Uri(
@@ -184,6 +186,7 @@ class TripInviteCodec {
         host: 'join',
         queryParameters: {
           'code': snapshot.inviteCode,
+          'host': ?cleanHost,
           'p': encodeCompressedPayload(snapshot, maxExpenses: 0),
         },
       ).toString();
@@ -195,7 +198,15 @@ class TripInviteCodec {
       );
     }
 
-    final fullUri = encodeFullUri(snapshot);
+    final fullUri = Uri(
+      scheme: 'yeetrip',
+      host: 'join',
+      queryParameters: {
+        'code': snapshot.inviteCode,
+        'host': ?cleanHost,
+        'p': encodeCompressedPayload(snapshot),
+      },
+    ).toString();
     if (fullUri.length <= maxLength) {
       return InviteQrEncodingResult(
         uri: fullUri,
@@ -213,6 +224,7 @@ class TripInviteCodec {
       host: 'join',
       queryParameters: {
         'code': snapshot.inviteCode,
+        'host': ?cleanHost,
         'p': encodeCompressedPayload(snapshot, maxExpenses: 0),
       },
     ).toString();
@@ -225,6 +237,7 @@ class TripInviteCodec {
         host: 'join',
         queryParameters: {
           'code': snapshot.inviteCode,
+          'host': ?cleanHost,
           'p': encodeCompressedPayload(snapshot, maxExpenses: mid),
         },
       ).toString();
@@ -240,7 +253,14 @@ class TripInviteCodec {
     // Extreme fallback: very large traveler list exceeding QR limits -> code-only link.
     if (bestUri.length > maxLength * 2) {
       return InviteQrEncodingResult(
-        uri: 'yeetrip://join?code=${snapshot.inviteCode}',
+        uri: Uri(
+          scheme: 'yeetrip',
+          host: 'join',
+          queryParameters: {
+            'code': snapshot.inviteCode,
+            'host': ?cleanHost,
+          },
+        ).toString(),
         includesAllExpenses: false,
         includedExpenseCount: 0,
         totalExpenseCount: totalExpenses,
