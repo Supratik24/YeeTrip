@@ -20,6 +20,8 @@ import 'package:yeetrip/features/expenses/presentation/screens/add_edit_expense_
 import 'package:yeetrip/features/expenses/presentation/screens/expense_list_screen.dart';
 import 'package:yeetrip/features/places/domain/trip_place_model.dart';
 import 'package:yeetrip/features/places/presentation/screens/trip_places_screen.dart';
+import 'package:yeetrip/features/places/services/cached_tile_provider.dart';
+import 'package:yeetrip/features/places/services/place_lookup_service.dart';
 import 'package:yeetrip/features/settings/presentation/screens/settings_screen.dart';
 import 'package:yeetrip/features/trips/domain/trip_model.dart';
 import 'package:yeetrip/features/trips/presentation/screens/trip_setup_screen.dart';
@@ -333,6 +335,41 @@ void main() {
         equals('15.610000,73.735000'),
       );
       expect(routeFromGps.queryParameters['travelmode'], equals('driving'));
+
+      final routeFromStop1 = TripPlaceModel.buildRouteUri(
+        stops,
+        startFromCurrentLocation: false,
+      )!;
+      expect(
+        routeFromStop1.queryParameters['origin'],
+        equals('15.555300,73.751700'),
+      );
+      expect(
+        routeFromStop1.queryParameters['waypoints'],
+        equals('15.580100,73.740200|15.595000,73.738000'),
+      );
+      expect(
+        routeFromStop1.queryParameters['destination'],
+        equals('15.610000,73.735000'),
+      );
+    });
+
+    test('MapTileStyle and sanitizeCityHint resolve Geoapify endpoints cleanly',
+        () {
+      expect(
+        MapTileStyle.voyager.primaryUrlTemplate('demo_key'),
+        contains('maps.geoapify.com/v1/tile/osm-bright/'),
+      );
+      expect(
+        MapTileStyle.dark.primaryUrlTemplate('demo_key'),
+        contains('maps.geoapify.com/v1/tile/dark-matter-purple-roads/'),
+      );
+      expect(MapTileStyle.voyager.subdomainsFor('demo_key'), isEmpty);
+      expect(MapTileStyle.voyager.subdomainsFor(null), isNotEmpty);
+      expect(
+        PlaceLookupService.sanitizeCityHint('Goa Trip 2026'),
+        equals('Goa'),
+      );
     });
   });
 
