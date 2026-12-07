@@ -160,20 +160,34 @@ class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
     setState(() => _wifiBusy = true);
     try {
       final wifiServer = ref.read(localShareServerProvider);
+      final engine = ref.read(syncEngineProvider);
       if (enable) {
-        final url = await wifiServer.start(snapshot);
-        if (url == null && mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Connect to Wi-Fi or turn on mobile Hotspot first.',
+        final room = ref.read(tripSyncRoomProvider(widget.trip.id)).value;
+        final url = await wifiServer.start(
+          snapshot,
+          onSnapshotRequested: (tId) => engine.buildTripSnapshot(
+            tId,
+            inviteCode: room?.inviteCode,
+          ),
+          onPushItems: engine.receiveLanPush,
+        );
+        if (url == null) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Connect to Wi-Fi or turn on mobile Hotspot first.',
+                ),
+                behavior: SnackBarBehavior.floating,
               ),
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
+            );
+          }
+        } else {
+          await engine.setWifiServerEnabled(widget.trip.id, true);
         }
       } else {
         await wifiServer.stop();
+        await engine.setWifiServerEnabled(widget.trip.id, false);
       }
     } catch (e) {
       if (mounted) {
@@ -215,6 +229,20 @@ class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
       return;
     }
 
+    final cloudConfig = ref.read(cloudBackendConfigProvider);
+    if (cloudConfig.isConfigured) {
+      await SharePlus.instance.share(
+        ShareParams(
+          subject: 'Join "${widget.trip.name}" on YeeTrip',
+          text: 'Join our trip "${widget.trip.name}" on YeeTrip!\n\n'
+              'Invite Code: $code\n'
+              'Open YeeTrip → Join Trip → Enter code "$code"\n'
+              'Direct link: yeetrip://join?code=$code',
+        ),
+      );
+      return;
+    }
+
     await _shareInviteFile(code, snapshot);
   }
 
@@ -247,6 +275,7 @@ class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
     final currentConfig = ref.read(cloudBackendConfigProvider);
     final urlCtrl = TextEditingController(text: currentConfig.serverUrl);
     final tokenCtrl = TextEditingController(text: currentConfig.authToken ?? '');
+    var setOffline = false;
 
     final saved = await showDialog<bool>(
       context: context,
@@ -258,7 +287,7 @@ class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Optional: connect a Firebase Realtime Database URL so short 6-character codes (like GOA-782) sync live anywhere over mobile data.\n\nLeave blank for offline QR / Wi-Fi / file sharing.',
+                'Connected to Firebase Realtime Database so 6-character invite codes (like GOA-782) sync live on any 4G/5G mobile network.',
                 style: TextStyle(fontSize: 12.5),
               ),
               const SizedBox(height: 12),
@@ -268,7 +297,7 @@ class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
                 keyboardType: TextInputType.url,
                 decoration: const InputDecoration(
                   labelText: 'Firebase RTDB / REST URL',
-                  hintText: 'https://your-project-default-rtdb.firebaseio.com',
+                  hintText: 'https://yeetrip-sync-default-rtdb.firebaseio.com',
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -291,6 +320,15 @@ class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
           ),
           TextButton(
             onPressed: () {
+              urlCtrl.text =
+                  SharedPrefsSyncRoomStorage.defaultCloudConfig.serverUrl;
+              tokenCtrl.clear();
+            },
+            child: const Text('Default Cloud'),
+          ),
+          TextButton(
+            onPressed: () {
+              setOffline = true;
               urlCtrl.clear();
               tokenCtrl.clear();
               Navigator.of(ctx).pop(true);
@@ -306,16 +344,18 @@ class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
     );
 
     if (saved == true && mounted) {
-      await ref.read(cloudBackendConfigProvider.notifier).saveConfig(
-            CloudBackendConfig(
-              serverUrl: urlCtrl.text.trim(),
+      final newUrl = urlCtrl.text.trim();
+      final newConfig = (setOffline || newUrl.isEmpty)
+          ? const CloudBackendConfig(disabledExplicitly: true)
+          : CloudBackendConfig(
+              serverUrl: newUrl,
               authToken: tokenCtrl.text.trim().isEmpty
                   ? null
                   : tokenCtrl.text.trim(),
-            ),
-          );
+            );
+      await ref.read(cloudBackendConfigProvider.notifier).saveConfig(newConfig);
       final room = ref.read(tripSyncRoomProvider(widget.trip.id)).value;
-      if (room != null && urlCtrl.text.trim().isNotEmpty) {
+      if (room != null && newConfig.isConfigured) {
         await _handleEnableShare();
       }
     }
@@ -336,16 +376,17 @@ class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
       _ensureFullSnapshotHydrated(room.inviteCode);
     }
 
+    final isWifiActiveForThisTrip =
+        wifiServer.isRunning && wifiServer.activeTripId == widget.trip.id;
+    final wifiUrl = isWifiActiveForThisTrip ? wifiServer.clickableJoinUrl : null;
     final snapshot = room != null ? _activeSnapshot(room.inviteCode) : null;
     final qrResult = snapshot != null
         ? TripInviteCodec.encodeQrUri(
             snapshot,
             includeExpenses: _includeExpensesInQr,
+            lanHost: isWifiActiveForThisTrip ? wifiServer.hostAddress : null,
           )
         : null;
-    final isWifiActiveForThisTrip =
-        wifiServer.isRunning && wifiServer.activeTripId == widget.trip.id;
-    final wifiUrl = isWifiActiveForThisTrip ? wifiServer.clickableJoinUrl : null;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
@@ -686,7 +727,12 @@ class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
               const SizedBox(height: 14),
 
               // Sync Status Indicator
-              _buildSyncStatusBadge(context, room),
+              _buildSyncStatusBadge(
+                context,
+                room,
+                isWifiHostActive: isWifiActiveForThisTrip,
+                hasCloudBackend: cloudConfig.isConfigured,
+              ),
               const SizedBox(height: 14),
 
               // Sync Now Button
@@ -744,14 +790,40 @@ class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
     );
   }
 
-  Widget _buildSyncStatusBadge(BuildContext context, TripSyncRoom room) {
-    final (badgeColor, textColor, iconData, statusLabel) = switch (room.status) {
-      SyncStatus.synced => (
-          Colors.green.shade50,
-          Colors.green.shade800,
-          Icons.cloud_done,
-          'All changes synced to cloud',
-        ),
+  Widget _buildSyncStatusBadge(
+    BuildContext context,
+    TripSyncRoom room, {
+    required bool isWifiHostActive,
+    required bool hasCloudBackend,
+  }) {
+    final engine = ref.read(syncEngineProvider);
+    final isMockOrCloud = engine.remoteSync is! HybridRemoteSyncRepository ||
+        hasCloudBackend;
+    final isWifiPeer = room.hasLanPeer || isWifiHostActive;
+    final hasAnyLiveSync = isMockOrCloud || isWifiPeer;
+
+    final (badgeColor, textColor, iconData, statusLabel) =
+        switch (room.status) {
+      SyncStatus.synced => !hasAnyLiveSync
+          ? (
+              Colors.amber.shade50,
+              Colors.amber.shade900,
+              Icons.portable_wifi_off_rounded,
+              'Invite joined locally • Turn on Wi-Fi Live Sync above or Connect Cloud Server below to sync expenses',
+            )
+          : (isWifiPeer && !hasCloudBackend)
+              ? (
+                  Colors.teal.shade50,
+                  Colors.teal.shade800,
+                  Icons.wifi_tethering,
+                  'Live Same-Wi-Fi expense sync active',
+                )
+              : (
+                  Colors.green.shade50,
+                  Colors.green.shade800,
+                  Icons.cloud_done,
+                  'All changes synced to cloud',
+                ),
       SyncStatus.syncing => (
           Colors.blue.shade50,
           Colors.blue.shade800,
