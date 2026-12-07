@@ -8,8 +8,11 @@ import 'package:intl/intl.dart';
 import '../../../../core/constants/categories.dart';
 import '../../../../core/money.dart';
 import '../../../../core/services/payment_listener_provider.dart';
+import '../../../../core/sync/sync_models.dart';
+import '../../../../core/sync/sync_providers.dart';
 import '../../../../core/widgets/responsive_center.dart';
 import '../../../../data/providers.dart';
+import '../../../sync/presentation/widgets/cloud_sync_sheet.dart';
 import '../../../trips/domain/trip_model.dart';
 import '../../domain/expense_filter.dart';
 import '../../domain/expense_model.dart';
@@ -110,6 +113,9 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
   Widget build(BuildContext context) {
     final expensesAsync = ref.watch(tripExpensesProvider(widget.trip.id));
     final detectedPayments = ref.watch(detectedPaymentsProvider);
+    final syncRoom = ref.watch(tripSyncRoomProvider(widget.trip.id)).value;
+    final cloudConfig = ref.watch(cloudBackendConfigProvider);
+    final wifiServer = ref.watch(localShareServerProvider);
     final theme = Theme.of(context);
     final travelersMap = {
       for (final t in widget.trip.travelers) t.id: t.name,
@@ -155,6 +161,32 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
               tooltip: 'Search expenses',
               onPressed: () => setState(() => _isSearching = true),
             ),
+            if (syncRoom != null)
+              IconButton(
+                key: const Key('sync_expenses_now_btn'),
+                icon: syncRoom.status == SyncStatus.syncing
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.sync_rounded),
+                tooltip: 'Sync shared expenses',
+                onPressed: syncRoom.status == SyncStatus.syncing
+                    ? null
+                    : () async {
+                        final report = await ref
+                            .read(syncEngineProvider)
+                            .syncTrip(widget.trip.id);
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(report.message),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                      },
+              ),
             IconButton(
               key: const Key('open_recurring_sheet_btn'),
               icon: Badge.count(
@@ -311,6 +343,15 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
               ),
             ),
             const Divider(height: 1),
+
+            if (syncRoom != null)
+              _buildExpenseSyncBanner(
+                context,
+                room: syncRoom,
+                hasCloudBackend: cloudConfig.isConfigured,
+                isWifiHostActive: wifiServer.isRunning &&
+                    wifiServer.activeTripId == widget.trip.id,
+              ),
 
             if (detectedPayments.isNotEmpty)
               Container(
@@ -843,6 +884,73 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
       ),
     ),
   );
+  }
+
+  Widget _buildExpenseSyncBanner(
+    BuildContext context, {
+    required TripSyncRoom room,
+    required bool hasCloudBackend,
+    required bool isWifiHostActive,
+  }) {
+    final isWifiLive = room.hasLanPeer || isWifiHostActive;
+    final hasAnyLiveSync = hasCloudBackend || isWifiLive;
+    final theme = Theme.of(context);
+
+    final Color bgColor;
+    final Color fgColor;
+    final IconData icon;
+    final String label;
+
+    if (!hasAnyLiveSync) {
+      bgColor = Colors.amber.shade50;
+      fgColor = Colors.amber.shade900;
+      icon = Icons.portable_wifi_off_rounded;
+      label =
+          'Joined locally (${room.inviteCode}) • Tap to enable Wi-Fi or Cloud live expense sync';
+    } else if (hasCloudBackend) {
+      bgColor = Colors.green.shade50;
+      fgColor = Colors.green.shade800;
+      icon = Icons.cloud_done_outlined;
+      label =
+          'Live Cloud Sync active (${room.inviteCode}) • Auto-syncing expenses';
+    } else {
+      bgColor = Colors.teal.shade50;
+      fgColor = Colors.teal.shade800;
+      icon = Icons.wifi_tethering;
+      label =
+          'Live Wi-Fi Sync active (${room.inviteCode}) • Auto-syncing expenses';
+    }
+
+    return Material(
+      color: bgColor,
+      child: InkWell(
+        onTap: () => showModalBottomSheet(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: Colors.transparent,
+          builder: (_) => CloudSyncSheet(trip: widget.trip),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          child: Row(
+            children: [
+              Icon(icon, size: 16, color: fgColor),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  label,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: fgColor,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Icon(Icons.chevron_right, size: 16, color: fgColor),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _showCategoryFilterSheet() {
