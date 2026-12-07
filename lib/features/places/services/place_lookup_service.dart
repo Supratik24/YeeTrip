@@ -3,7 +3,10 @@ import 'dart:io';
 
 import 'package:latlong2/latlong.dart';
 
-/// Single place suggestion resolved from OpenStreetMap (Photon + Nominatim).
+import 'map_api_config.dart';
+
+/// Single place suggestion resolved from Geoapify (primary) or OpenStreetMap
+/// (Photon + Nominatim fallback).
 class PlaceSearchCandidate {
   final String displayName;
   final String shortName;
@@ -20,61 +23,113 @@ class PlaceSearchCandidate {
   });
 }
 
-/// Real street/highway route result from OSRM routing service.
+/// Real street/highway route result from Geoapify Routing API (or OSRM fallback).
 class RoadRouteResult {
   final List<LatLng> points;
   final double totalDistanceKm;
   final int durationMinutes;
+  final List<double> legDistancesKm;
+  final List<int> legDurationsMinutes;
 
   const RoadRouteResult({
     required this.points,
     required this.totalDistanceKm,
     required this.durationMinutes,
+    this.legDistancesKm = const [],
+    this.legDurationsMinutes = const [],
   });
 }
 
-/// Dual-engine OpenStreetMap geocoding (Komoot Photon + Nominatim fallback)
-/// with proximity bias and OSRM road route resolution (zero API key required).
+/// Geocoding, autocomplete, reverse-geocoding, and turn-by-turn road routing
+/// service powered by Geoapify (with zero-key Photon/Nominatim/OSRM fallback).
 class PlaceLookupService {
   PlaceLookupService._();
 
   static const String _userAgent = 'YeeTripApp/1.0 (https://yeetrip.local)';
 
-  /// Searches OpenStreetMap places matching [query], scoped with [nearCity] and
-  /// biased around ([biasLat], [biasLon]) when available.
+  static String? _resolveKey(String? overrideKey) {
+    final override = overrideKey?.trim();
+    if (override != null && override.isNotEmpty) return override;
+    return MapApiConfig.geoapifyApiKey;
+  }
+
+  /// Strips generic trip title words ("Goa Trip 2026" -> "Goa") so geocoders
+  /// scope searches to the actual city/region without noisy false misses.
+  static String? sanitizeCityHint(String? raw) {
+    if (raw == null) return null;
+    final cleaned = raw
+        .replaceAll(
+          RegExp(
+            r'\b(trip|tour|vacation|holiday|circuit|getaway|diaries|plan|itinerary|20\d{2})\b',
+            caseSensitive: false,
+          ),
+          ' ',
+        )
+        .replaceAll(RegExp(r'[\s•\-_|]+'), ' ')
+        .trim();
+    return cleaned.length >= 2 ? cleaned : null;
+  }
+
+  /// Searches places matching [query], scoped with [nearCity] and biased
+  /// around ([biasLat], [biasLon]) when available.
   static Future<List<PlaceSearchCandidate>> searchPlaces(
     String query, {
     String? nearCity,
     double? biasLat,
     double? biasLon,
     int limit = 6,
+    bool autocomplete = true,
+    String? apiKey,
   }) async {
     final cleanQuery = query.trim();
     if (cleanQuery.isEmpty) return const [];
 
-    final hasNear = nearCity != null &&
-        nearCity.trim().isNotEmpty &&
-        !cleanQuery.toLowerCase().contains(nearCity.trim().toLowerCase());
-    final scopedQuery = hasNear ? '$cleanQuery, ${nearCity.trim()}' : cleanQuery;
+    final cleanCity = sanitizeCityHint(nearCity);
+    final hasNear = cleanCity != null &&
+        !cleanQuery.toLowerCase().contains(cleanCity.toLowerCase());
+    final scopedQuery = hasNear ? '$cleanQuery, $cleanCity' : cleanQuery;
 
-    // 1. Primary: Komoot Photon (fuzzy OSM search, no strict 1-req/s cap)
-    var results = await _photonSearch(
+    final geoKey = _resolveKey(apiKey);
+    if (geoKey != null) {
+      var geoResults = await _geoapifySearch(
+        scopedQuery,
+        apiKey: geoKey,
+        autocomplete: autocomplete,
+        biasLat: biasLat,
+        biasLon: biasLon,
+        limit: limit,
+      );
+      if (geoResults.isEmpty && hasNear) {
+        geoResults = await _geoapifySearch(
+          cleanQuery,
+          apiKey: geoKey,
+          autocomplete: autocomplete,
+          biasLat: biasLat,
+          biasLon: biasLon,
+          limit: limit,
+        );
+      }
+      if (geoResults.isNotEmpty) return geoResults;
+    }
+
+    // Fallback 1: Komoot Photon
+    var photonResults = await _photonSearch(
       scopedQuery,
       biasLat: biasLat,
       biasLon: biasLon,
       limit: limit,
     );
-    if (results.isEmpty && hasNear) {
-      results = await _photonSearch(
+    if (photonResults.isEmpty && hasNear) {
+      photonResults = await _photonSearch(
         cleanQuery,
         biasLat: biasLat,
         biasLon: biasLon,
         limit: limit,
       );
     }
-    if (results.isNotEmpty) return results;
+    if (photonResults.isNotEmpty) return photonResults;
 
-    // 2. Fallback: OpenStreetMap Nominatim
+    // Fallback 2: OpenStreetMap Nominatim
     if (hasNear) {
       final scoped = await _nominatimSearch(
         scopedQuery,
@@ -93,61 +148,349 @@ class PlaceLookupService {
     );
   }
 
-  /// Resolves the best real-world coordinate match for a place name + optional hints.
+  /// Resolves the best real-world coordinate match quickly without redundant
+  /// duplicate hint calls.
   static Future<PlaceSearchCandidate?> geocodeBestMatch(
     String name, {
     String? areaHint,
     String? destinationHint,
     double? biasLat,
     double? biasLon,
+    String? apiKey,
   }) async {
     final cleanName = name.trim();
     if (cleanName.isEmpty) return null;
 
-    if (areaHint != null && areaHint.trim().isNotEmpty) {
-      final areaMatches = await searchPlaces(
+    final cleanArea = sanitizeCityHint(areaHint);
+    final cleanDest = sanitizeCityHint(destinationHint);
+
+    // Choose single best city/area hint (avoid querying the exact same hint twice)
+    final primaryHint = (cleanArea != null &&
+            cleanArea.toLowerCase() != cleanDest?.toLowerCase())
+        ? cleanArea
+        : cleanDest;
+
+    if (primaryHint != null) {
+      final matches = await searchPlaces(
         cleanName,
-        nearCity: areaHint.trim(),
+        nearCity: primaryHint,
         biasLat: biasLat,
         biasLon: biasLon,
         limit: 1,
+        autocomplete: false,
+        apiKey: apiKey,
       );
-      if (areaMatches.isNotEmpty) return areaMatches.first;
+      if (matches.isNotEmpty) return matches.first;
     }
 
-    if (destinationHint != null && destinationHint.trim().isNotEmpty) {
+    // Try destinationHint only if it differs meaningfully from areaHint
+    if (cleanDest != null &&
+        primaryHint != null &&
+        cleanDest.toLowerCase() != primaryHint.toLowerCase()) {
       final destMatches = await searchPlaces(
         cleanName,
-        nearCity: destinationHint.trim(),
+        nearCity: cleanDest,
         biasLat: biasLat,
         biasLon: biasLon,
         limit: 1,
+        autocomplete: false,
+        apiKey: apiKey,
       );
       if (destMatches.isNotEmpty) return destMatches.first;
     }
 
-    final global = await searchPlaces(
-      cleanName,
-      biasLat: biasLat,
-      biasLon: biasLon,
-      limit: 1,
-    );
-    return global.isNotEmpty ? global.first : null;
+    if (primaryHint == null) {
+      final direct = await searchPlaces(
+        cleanName,
+        biasLat: biasLat,
+        biasLon: biasLon,
+        limit: 1,
+        autocomplete: false,
+        apiKey: apiKey,
+      );
+      if (direct.isNotEmpty) return direct.first;
+    }
+
+    return null;
   }
 
-  /// Reverse-geocodes tapped map coordinates into a friendly place name & area.
+  /// Reverse-geocodes tapped map coordinates into a place name & area.
   static Future<PlaceSearchCandidate?> reverseGeocode(
     double latitude,
-    double longitude,
-  ) async {
+    double longitude, {
+    String? apiKey,
+  }) async {
+    final geoKey = _resolveKey(apiKey);
+    if (geoKey != null) {
+      final geo = await _geoapifyReverse(latitude, longitude, apiKey: geoKey);
+      if (geo != null) return geo;
+    }
     final photon = await _photonReverse(latitude, longitude);
     if (photon != null) return photon;
     return _nominatimReverse(latitude, longitude);
   }
 
-  /// Fetches real street/highway routing geometry & ETA from OSRM public server.
-  static Future<RoadRouteResult?> fetchRoadRoute(List<LatLng> waypoints) async {
+  /// Fetches real street/highway routing geometry, per-leg distance & ETA
+  /// via Geoapify Routing API (primary) or OSRM (fallback).
+  static Future<RoadRouteResult?> fetchRoadRoute(
+    List<LatLng> waypoints, {
+    String? apiKey,
+  }) async {
     if (waypoints.length < 2) return null;
+    final geoKey = _resolveKey(apiKey);
+    if (geoKey != null) {
+      final geoRoute = await _geoapifyRoute(waypoints, apiKey: geoKey);
+      if (geoRoute != null) return geoRoute;
+    }
+    return _osrmRoute(waypoints);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Geoapify Endpoints
+  // ---------------------------------------------------------------------------
+
+  static Future<List<PlaceSearchCandidate>> _geoapifySearch(
+    String query, {
+    required String apiKey,
+    required bool autocomplete,
+    double? biasLat,
+    double? biasLon,
+    required int limit,
+  }) async {
+    final params = <String, String>{
+      'text': query,
+      'limit': '$limit',
+      'lang': 'en',
+      'apiKey': apiKey,
+      if (biasLat != null && biasLon != null)
+        'bias':
+            'proximity:${biasLon.toStringAsFixed(5)},${biasLat.toStringAsFixed(5)}',
+    };
+    final path =
+        autocomplete ? '/v1/geocode/autocomplete' : '/v1/geocode/search';
+    final uri = Uri.https('api.geoapify.com', path, params);
+
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+    try {
+      final req = await client.getUrl(uri);
+      req.headers.set('User-Agent', _userAgent);
+      req.headers.set('Accept', 'application/json');
+      final res = await req.close().timeout(const Duration(seconds: 7));
+      if (res.statusCode < 200 || res.statusCode >= 300) return const [];
+      final body = await utf8.decodeStream(res);
+      final decoded = jsonDecode(body);
+      if (decoded is! Map) return const [];
+      final features = decoded['features'];
+      if (features is! List) return const [];
+
+      final results = <PlaceSearchCandidate>[];
+      for (final f in features) {
+        final cand = _candidateFromGeoapifyFeature(f, fallbackName: query);
+        if (cand != null) results.add(cand);
+      }
+      return results;
+    } catch (_) {
+      return const [];
+    } finally {
+      client.close();
+    }
+  }
+
+  static Future<PlaceSearchCandidate?> _geoapifyReverse(
+    double lat,
+    double lon, {
+    required String apiKey,
+  }) async {
+    final uri = Uri.https('api.geoapify.com', '/v1/geocode/reverse', {
+      'lat': lat.toStringAsFixed(6),
+      'lon': lon.toStringAsFixed(6),
+      'lang': 'en',
+      'apiKey': apiKey,
+    });
+
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final req = await client.getUrl(uri);
+      req.headers.set('User-Agent', _userAgent);
+      req.headers.set('Accept', 'application/json');
+      final res = await req.close().timeout(const Duration(seconds: 6));
+      if (res.statusCode < 200 || res.statusCode >= 300) return null;
+      final body = await utf8.decodeStream(res);
+      final decoded = jsonDecode(body);
+      if (decoded is! Map) return null;
+      final features = decoded['features'];
+      if (features is! List || features.isEmpty) return null;
+      return _candidateFromGeoapifyFeature(
+        features.first,
+        overrideLat: lat,
+        overrideLon: lon,
+      );
+    } catch (_) {
+      return null;
+    } finally {
+      client.close();
+    }
+  }
+
+  static PlaceSearchCandidate? _candidateFromGeoapifyFeature(
+    dynamic feature, {
+    String fallbackName = 'Pinned Stop',
+    double? overrideLat,
+    double? overrideLon,
+  }) {
+    if (feature is! Map) return null;
+    final props = feature['properties'];
+    final geom = feature['geometry'];
+    if (props is! Map) return null;
+
+    double? lat = overrideLat ?? (props['lat'] as num?)?.toDouble();
+    double? lon = overrideLon ?? (props['lon'] as num?)?.toDouble();
+    if ((lat == null || lon == null) && geom is Map) {
+      final coords = geom['coordinates'];
+      if (coords is List && coords.length >= 2) {
+        lon ??= (coords[0] as num?)?.toDouble();
+        lat ??= (coords[1] as num?)?.toDouble();
+      }
+    }
+    if (lat == null || lon == null) return null;
+
+    final name = (props['name'] as String?)?.trim();
+    final line1 = (props['address_line1'] as String?)?.trim();
+    final line2 = (props['address_line2'] as String?)?.trim();
+    final formatted = (props['formatted'] as String?)?.trim();
+    final suburb = (props['suburb'] as String?)?.trim();
+    final city = (props['city'] as String?)?.trim() ??
+        (props['town'] as String?)?.trim() ??
+        (props['village'] as String?)?.trim();
+
+    final shortName = (name != null && name.isNotEmpty)
+        ? name
+        : (line1 != null && line1.isNotEmpty)
+            ? line1
+            : (suburb ?? city ?? fallbackName);
+
+    final summaryParts = <String>[
+      if (line1 != null &&
+          line1.isNotEmpty &&
+          line1.toLowerCase() != shortName.toLowerCase())
+        line1,
+      if (line2 != null &&
+          line2.isNotEmpty &&
+          line2.toLowerCase() != shortName.toLowerCase())
+        line2,
+    ];
+    final area = summaryParts.isNotEmpty
+        ? summaryParts.join(', ')
+        : (formatted ?? shortName);
+
+    return PlaceSearchCandidate(
+      displayName: (formatted != null && formatted.isNotEmpty)
+          ? formatted
+          : '$shortName, $area',
+      shortName: shortName,
+      areaSummary: area,
+      latitude: lat,
+      longitude: lon,
+    );
+  }
+
+  static Future<RoadRouteResult?> _geoapifyRoute(
+    List<LatLng> waypoints, {
+    required String apiKey,
+  }) async {
+    final capped = waypoints.take(20).toList();
+    final waypointsStr = capped
+        .map(
+          (p) =>
+              '${p.latitude.toStringAsFixed(5)},${p.longitude.toStringAsFixed(5)}',
+        )
+        .join('|');
+
+    final uri = Uri.https('api.geoapify.com', '/v1/routing', {
+      'waypoints': waypointsStr,
+      'mode': 'drive',
+      'apiKey': apiKey,
+    });
+
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 7);
+    try {
+      final req = await client.getUrl(uri);
+      req.headers.set('User-Agent', _userAgent);
+      req.headers.set('Accept', 'application/json');
+      final res = await req.close().timeout(const Duration(seconds: 8));
+      if (res.statusCode < 200 || res.statusCode >= 300) return null;
+      final body = await utf8.decodeStream(res);
+      final decoded = jsonDecode(body);
+      if (decoded is! Map) return null;
+      final features = decoded['features'];
+      if (features is! List || features.isEmpty) return null;
+      final primary = features.first as Map;
+      final props = primary['properties'] as Map? ?? const {};
+      final geom = primary['geometry'] as Map?;
+      if (geom == null) return null;
+
+      final distanceMeters = (props['distance'] as num?)?.toDouble() ?? 0.0;
+      final durationSeconds = (props['time'] as num?)?.toDouble() ?? 0.0;
+      final legsRaw = props['legs'];
+      final legDistancesKm = <double>[];
+      final legDurationsMinutes = <int>[];
+      if (legsRaw is List) {
+        for (final leg in legsRaw) {
+          if (leg is Map) {
+            final d = (leg['distance'] as num?)?.toDouble() ?? 0.0;
+            final t = (leg['time'] as num?)?.toDouble() ?? 0.0;
+            legDistancesKm.add(d / 1000.0);
+            legDurationsMinutes.add((t / 60.0).round());
+          }
+        }
+      }
+
+      final geomType = geom['type'] as String?;
+      final rawCoords = geom['coordinates'];
+      final points = <LatLng>[];
+      if (geomType == 'MultiLineString' && rawCoords is List) {
+        for (final segment in rawCoords) {
+          if (segment is List) {
+            for (final c in segment) {
+              if (c is List && c.length >= 2) {
+                points.add(
+                  LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble()),
+                );
+              }
+            }
+          }
+        }
+      } else if (geomType == 'LineString' && rawCoords is List) {
+        for (final c in rawCoords) {
+          if (c is List && c.length >= 2) {
+            points.add(
+              LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble()),
+            );
+          }
+        }
+      }
+
+      if (points.length < 2) return null;
+
+      return RoadRouteResult(
+        points: points,
+        totalDistanceKm: distanceMeters / 1000.0,
+        durationMinutes: (durationSeconds / 60.0).round(),
+        legDistancesKm: legDistancesKm,
+        legDurationsMinutes: legDurationsMinutes,
+      );
+    } catch (_) {
+      return null;
+    } finally {
+      client.close();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Zero-Key OpenStreetMap / OSRM Fallbacks
+  // ---------------------------------------------------------------------------
+
+  static Future<RoadRouteResult?> _osrmRoute(List<LatLng> waypoints) async {
     final capped = waypoints.take(25).toList();
     final coordsStr = capped
         .map(
@@ -155,7 +498,6 @@ class PlaceLookupService {
               '${p.longitude.toStringAsFixed(5)},${p.latitude.toStringAsFixed(5)}',
         )
         .join(';');
-    // Snap beach / cliff viewpoints within 5 km to nearest drivable road
     final radiusesStr = List.filled(capped.length, '5000').join(';');
 
     final uri = Uri.https(
@@ -173,7 +515,7 @@ class PlaceLookupService {
       final req = await client.getUrl(uri);
       req.headers.set('User-Agent', _userAgent);
       req.headers.set('Accept', 'application/json');
-      final res = await req.close();
+      final res = await req.close().timeout(const Duration(seconds: 9));
       if (res.statusCode < 200 || res.statusCode >= 300) return null;
       final body = await utf8.decodeStream(res);
       final decoded = jsonDecode(body);
@@ -228,12 +570,12 @@ class PlaceLookupService {
     };
     final uri = Uri.https('photon.komoot.io', '/api/', params);
 
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
       final req = await client.getUrl(uri);
       req.headers.set('User-Agent', _userAgent);
       req.headers.set('Accept', 'application/json');
-      final res = await req.close();
+      final res = await req.close().timeout(const Duration(seconds: 6));
       if (res.statusCode < 200 || res.statusCode >= 300) return const [];
       final body = await utf8.decodeStream(res);
       final decoded = jsonDecode(body);
@@ -269,7 +611,7 @@ class PlaceLookupService {
       final req = await client.getUrl(uri);
       req.headers.set('User-Agent', _userAgent);
       req.headers.set('Accept', 'application/json');
-      final res = await req.close();
+      final res = await req.close().timeout(const Duration(seconds: 6));
       if (res.statusCode < 200 || res.statusCode >= 300) return null;
       final body = await utf8.decodeStream(res);
       final decoded = jsonDecode(body);
@@ -363,7 +705,7 @@ class PlaceLookupService {
       final req = await client.getUrl(uri);
       req.headers.set('User-Agent', _userAgent);
       req.headers.set('Accept', 'application/json');
-      final res = await req.close();
+      final res = await req.close().timeout(const Duration(seconds: 7));
       if (res.statusCode < 200 || res.statusCode >= 300) {
         return const [];
       }
@@ -425,7 +767,7 @@ class PlaceLookupService {
       final req = await client.getUrl(uri);
       req.headers.set('User-Agent', _userAgent);
       req.headers.set('Accept', 'application/json');
-      final res = await req.close();
+      final res = await req.close().timeout(const Duration(seconds: 7));
       if (res.statusCode < 200 || res.statusCode >= 300) return null;
       final body = await utf8.decodeStream(res);
       final raw = jsonDecode(body);
