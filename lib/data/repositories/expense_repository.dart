@@ -7,6 +7,15 @@ import '../../features/expenses/domain/expense_comment_model.dart';
 import '../../features/expenses/domain/expense_model.dart';
 import '../local/app_database.dart';
 
+/// Optional hook notified after a local expense create, update, or delete
+/// commits cleanly to SQLite so sync can queue and push changes automatically.
+typedef ExpenseSyncHook = void Function({
+  required String tripId,
+  required String expenseId,
+  required bool isDelete,
+  Map<String, dynamic>? data,
+});
+
 /// Clean interface for Expense data operations.
 /// UI never talks to drift directly; it accesses data through this interface.
 abstract class ExpenseRepository {
@@ -55,8 +64,13 @@ abstract class ExpenseRepository {
 class DriftExpenseRepository implements ExpenseRepository {
   final AppDatabase _db;
   final Uuid _uuid;
+  final ExpenseSyncHook? _onExpenseMutated;
 
-  DriftExpenseRepository(this._db, [Uuid? uuid]) : _uuid = uuid ?? const Uuid();
+  DriftExpenseRepository(
+    this._db, [
+    Uuid? uuid,
+    this._onExpenseMutated,
+  ]) : _uuid = uuid ?? const Uuid();
 
   static List<String> normalizeTags(Iterable<String> rawTags) {
     final seen = <String>{};
@@ -192,6 +206,34 @@ class DriftExpenseRepository implements ExpenseRepository {
       }
     });
 
+    _onExpenseMutated?.call(
+      tripId: tripId,
+      expenseId: expenseId,
+      isDelete: false,
+      data: {
+        'description': description.trim(),
+        'amountPaise': amountPaise,
+        'category': category,
+        'paidBy': paidBy,
+        'source': source,
+        'confirmed': confirmed,
+        'upiTxnId': upiTxnId,
+        if (trimmedNotes != null && trimmedNotes.isNotEmpty)
+          'notes': trimmedNotes,
+        'tags': normalizeTags(tags),
+        'originalCurrency': ?originalCurrency,
+        'originalAmountPaise': ?originalAmountPaise,
+        'exchangeRate': ?exchangeRate,
+        'createdAt': createdAt.toUtc().toIso8601String(),
+        'splits': splits
+            .map((s) => {
+                  'travelerId': s.travelerId,
+                  'sharePaise': s.sharePaise,
+                })
+            .toList(),
+      },
+    );
+
     return expenseId;
   }
 
@@ -278,12 +320,58 @@ class DriftExpenseRepository implements ExpenseRepository {
             );
       }
     });
+
+    final updated = await (_db.select(_db.expenses)
+          ..where((e) => e.id.equals(expenseId)))
+        .getSingleOrNull();
+    if (updated != null) {
+      _onExpenseMutated?.call(
+        tripId: updated.tripId,
+        expenseId: expenseId,
+        isDelete: false,
+        data: {
+          'description': updated.description,
+          'amountPaise': updated.amountPaise,
+          'category': updated.category,
+          'paidBy': updated.paidBy,
+          'source': updated.source,
+          'confirmed': updated.confirmed,
+          'upiTxnId': updated.upiTxnId,
+          if (updated.notes != null) 'notes': updated.notes,
+          'tags': decodeTags(updated.tagsJson),
+          if (updated.originalCurrency != null)
+            'originalCurrency': updated.originalCurrency,
+          if (updated.originalAmountPaise != null)
+            'originalAmountPaise': updated.originalAmountPaise,
+          if (updated.exchangeRate != null)
+            'exchangeRate': updated.exchangeRate,
+          'createdAt': updated.createdAt.toUtc().toIso8601String(),
+          'splits': splits
+              .map((s) => {
+                    'travelerId': s.travelerId,
+                    'sharePaise': s.sharePaise,
+                  })
+              .toList(),
+        },
+      );
+    }
   }
 
   @override
   Future<void> deleteExpense(String expenseId) async {
+    final existing = await (_db.select(_db.expenses)
+          ..where((e) => e.id.equals(expenseId)))
+        .getSingleOrNull();
     // Foreign key cascade deletes splits & comments automatically
     await (_db.delete(_db.expenses)..where((e) => e.id.equals(expenseId))).go();
+    if (existing != null) {
+      _onExpenseMutated?.call(
+        tripId: existing.tripId,
+        expenseId: expenseId,
+        isDelete: true,
+        data: const {},
+      );
+    }
   }
 
   Future<List<ExpenseSplitModel>> _loadSplits(String expenseId) async {
