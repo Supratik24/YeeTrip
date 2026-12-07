@@ -1,11 +1,16 @@
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yeetrip/core/sync/local_share_server.dart';
 import 'package:yeetrip/core/sync/remote_sync_repository.dart';
+import 'package:yeetrip/core/sync/rest_remote_sync_repository.dart';
 import 'package:yeetrip/core/sync/sync_engine.dart';
 import 'package:yeetrip/core/sync/sync_models.dart';
+import 'package:yeetrip/core/sync/sync_room_storage.dart';
 import 'package:yeetrip/data/local/app_database.dart';
+import 'package:yeetrip/data/repositories/expense_repository.dart';
 import 'package:yeetrip/data/repositories/trip_repository.dart';
+import 'package:yeetrip/features/expenses/domain/expense_model.dart';
 
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -218,6 +223,164 @@ void main() {
       await engineB.syncTrip(tripId);
       bExpenses = await (dbB.select(dbB.expenses)..where((e) => e.id.equals(expId))).get();
       expect(bExpenses.isEmpty, isTrue);
+    });
+
+    test('Bidirectional live LAN push & pull + repository mutation hook', () async {
+      final storageHost = InMemorySyncRoomStorage();
+      final storagePeer = InMemorySyncRoomStorage();
+      final remoteHost = HybridRemoteSyncRepository(storage: storageHost);
+      final remotePeer = HybridRemoteSyncRepository(storage: storagePeer);
+      final hostEngine = SyncEngine(
+        db: dbA,
+        remoteSync: remoteHost,
+        roomStorage: storageHost,
+      );
+      final peerEngine = SyncEngine(
+        db: dbB,
+        remoteSync: remotePeer,
+        roomStorage: storagePeer,
+      );
+
+      final hostExpenseRepo = DriftExpenseRepository(
+        dbA,
+        null,
+        ({
+          required String tripId,
+          required String expenseId,
+          required bool isDelete,
+          Map<String, dynamic>? data,
+        }) {
+          hostEngine.onLocalExpenseRepositoryChange(
+            tripId: tripId,
+            expenseId: expenseId,
+            operation:
+                isDelete ? SyncOperationType.delete : SyncOperationType.update,
+            data: data ?? const {},
+          );
+        },
+      );
+      final peerExpenseRepo = DriftExpenseRepository(
+        dbB,
+        null,
+        ({
+          required String tripId,
+          required String expenseId,
+          required bool isDelete,
+          Map<String, dynamic>? data,
+        }) {
+          peerEngine.onLocalExpenseRepositoryChange(
+            tripId: tripId,
+            expenseId: expenseId,
+            operation:
+                isDelete ? SyncOperationType.delete : SyncOperationType.update,
+            data: data ?? const {},
+          );
+        },
+      );
+
+      final tripId = await tripRepoA.createTrip(
+        name: 'Coorg Coffee',
+        totalBudgetPaise: 3000000,
+        days: 3,
+        travelerNames: ['HostUser'],
+      );
+      final roomHost = await hostEngine.shareTrip(tripId);
+      final snapHost = await hostEngine.buildTripSnapshot(
+        tripId,
+        inviteCode: roomHost.inviteCode,
+      );
+
+      final server = LocalShareServer();
+      hostEngine.onLiveSnapshotUpdated = server.updateLiveSnapshot;
+      final url = await server.start(
+        snapHost,
+        onSnapshotRequested: (id) =>
+            hostEngine.buildTripSnapshot(id, inviteCode: roomHost.inviteCode),
+        onPushItems: hostEngine.receiveLanPush,
+      );
+      if (url == null) {
+        await server.stop();
+        return; // Headless env without non-loopback NIC
+      }
+      addTearDown(server.stop);
+
+      final peerAddress = '127.0.0.1:${server.port}';
+      final fetched = await LocalShareServer.fetchFromHost(peerAddress);
+      final joinedTrip = await peerEngine.joinFromSnapshot(
+        fetched,
+        joiningTravelerName: 'FriendUser',
+        joiningTravelerUpi: 'friend@upi',
+      );
+      await peerEngine.attachLanHost(joinedTrip.id, peerAddress);
+
+      final hostUser = (await (dbA.select(dbA.travelers)
+                ..where((t) => t.tripId.equals(tripId)))
+              .get())
+          .first;
+      await hostExpenseRepo.addExpense(
+        tripId: tripId,
+        description: 'Host Filter Coffee',
+        amountPaise: 15000,
+        category: 'Food',
+        paidBy: hostUser.id,
+        createdAt: DateTime.now(),
+        splits: [
+          ExpenseSplitModel(
+            expenseId: '',
+            travelerId: hostUser.id,
+            sharePaise: 15000,
+          ),
+        ],
+      );
+
+      // Give async repo hook a brief microtask to flush queue, then sync Peer -> receives Host expense
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final pullRes = await peerEngine.syncTrip(tripId);
+      expect(pullRes.success, isTrue);
+
+      final peerExpenses = await peerExpenseRepo.getExpenses(tripId);
+      expect(
+        peerExpenses.any((e) => e.description == 'Host Filter Coffee'),
+        isTrue,
+      );
+
+      // Peer adds expense -> sync pushes to Host immediately
+      await peerExpenseRepo.addExpense(
+        tripId: tripId,
+        description: 'Peer Homestay Advance',
+        amountPaise: 120000,
+        category: 'Stay',
+        paidBy: hostUser.id,
+        createdAt: DateTime.now(),
+        splits: [
+          ExpenseSplitModel(
+            expenseId: '',
+            travelerId: hostUser.id,
+            sharePaise: 120000,
+          ),
+        ],
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await peerEngine.syncTrip(tripId);
+
+      final hostExpenses = await hostExpenseRepo.getExpenses(tripId);
+      expect(
+        hostExpenses.any((e) => e.description == 'Peer Homestay Advance'),
+        isTrue,
+      );
+    });
+
+    test('Default cloud config is active unless explicitly disabled', () {
+      final def = SharedPrefsSyncRoomStorage.defaultCloudConfig;
+      expect(def.isConfigured, isTrue);
+      expect(def.normalizedUrl, startsWith('https://'));
+
+      const disabled = CloudBackendConfig(
+        serverUrl: 'https://yeetrip-sync-default-rtdb.firebaseio.com',
+        disabledExplicitly: true,
+      );
+      expect(disabled.isConfigured, isFalse);
+      expect(disabled.normalizedUrl, isEmpty);
     });
   });
 }
