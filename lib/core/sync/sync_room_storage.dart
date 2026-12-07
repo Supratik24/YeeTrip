@@ -10,15 +10,18 @@ import 'sync_models.dart';
 class CloudBackendConfig {
   final String serverUrl;
   final String? authToken;
+  final bool disabledExplicitly;
 
   const CloudBackendConfig({
     this.serverUrl = '',
     this.authToken,
+    this.disabledExplicitly = false,
   });
 
-  bool get isConfigured => normalizedUrl.isNotEmpty;
+  bool get isConfigured => !disabledExplicitly && normalizedUrl.isNotEmpty;
 
   String get normalizedUrl {
+    if (disabledExplicitly) return '';
     var trimmed = serverUrl.trim();
     while (trimmed.endsWith('/')) {
       trimmed = trimmed.substring(0, trimmed.length - 1);
@@ -27,15 +30,17 @@ class CloudBackendConfig {
   }
 
   Map<String, dynamic> toJson() => {
-        'serverUrl': normalizedUrl,
+        'serverUrl': serverUrl.trim(),
         if (authToken != null && authToken!.trim().isNotEmpty)
           'authToken': authToken!.trim(),
+        if (disabledExplicitly) 'disabledExplicitly': true,
       };
 
   factory CloudBackendConfig.fromJson(Map<String, dynamic> json) {
     return CloudBackendConfig(
       serverUrl: (json['serverUrl'] as String?) ?? '',
       authToken: json['authToken'] as String?,
+      disabledExplicitly: json['disabledExplicitly'] as bool? ?? false,
     );
   }
 }
@@ -51,6 +56,9 @@ abstract class SyncRoomStorage {
 
   Future<Map<String, RemoteTripSnapshot>> loadCachedSnapshots();
   Future<void> saveCachedSnapshot(RemoteTripSnapshot snapshot);
+
+  Future<List<SyncQueueItem>> loadQueue();
+  Future<void> saveQueue(List<SyncQueueItem> items);
 }
 
 /// SharedPreferences implementation persisting sync rooms across app restarts.
@@ -58,6 +66,19 @@ class SharedPrefsSyncRoomStorage implements SyncRoomStorage {
   static const _roomsKey = 'yeetrip_sync_rooms_v1';
   static const _configKey = 'yeetrip_cloud_backend_config_v1';
   static const _snapshotsKey = 'yeetrip_sync_cached_rooms_v1';
+  static const _queueKey = 'yeetrip_sync_queue_v1';
+  static const _envCloudUrl = String.fromEnvironment(
+    'CLOUD_SYNC_URL',
+    defaultValue: 'https://yeetrip-sync-default-rtdb.firebaseio.com',
+  );
+  static const _envCloudAuth =
+      String.fromEnvironment('CLOUD_SYNC_AUTH', defaultValue: '');
+
+  static CloudBackendConfig get defaultCloudConfig => CloudBackendConfig(
+        serverUrl: _envCloudUrl.trim(),
+        authToken:
+            _envCloudAuth.trim().isNotEmpty ? _envCloudAuth.trim() : null,
+      );
 
   @override
   Future<Map<String, TripSyncRoom>> loadRooms() async {
@@ -113,13 +134,18 @@ class SharedPrefsSyncRoomStorage implements SyncRoomStorage {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_configKey);
-      if (raw == null || raw.isEmpty) return const CloudBackendConfig();
-      final decoded = jsonDecode(raw);
-      if (decoded is Map) {
-        return CloudBackendConfig.fromJson(Map<String, dynamic>.from(decoded));
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          final parsed =
+              CloudBackendConfig.fromJson(Map<String, dynamic>.from(decoded));
+          if (parsed.disabledExplicitly || parsed.isConfigured) {
+            return parsed;
+          }
+        }
       }
     } catch (_) {}
-    return const CloudBackendConfig();
+    return defaultCloudConfig;
   }
 
   @override
@@ -168,6 +194,32 @@ class SharedPrefsSyncRoomStorage implements SyncRoomStorage {
     } catch (_) {}
   }
 
+  @override
+  Future<List<SyncQueueItem>> loadQueue() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_queueKey);
+      if (raw == null || raw.isEmpty) return const [];
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return decoded
+          .whereType<Map>()
+          .map((m) => SyncQueueItem.fromJson(Map<String, dynamic>.from(m)))
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  @override
+  Future<void> saveQueue(List<SyncQueueItem> items) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final encoded = jsonEncode(items.map((i) => i.toJson()).toList());
+      await prefs.setString(_queueKey, encoded);
+    } catch (_) {}
+  }
+
   static Map<String, dynamic> _snapshotToJson(RemoteTripSnapshot snap) => {
         'inviteCode': snap.inviteCode,
         'trip': snap.trip.toJson(),
@@ -207,6 +259,7 @@ class SharedPrefsSyncRoomStorage implements SyncRoomStorage {
 class InMemorySyncRoomStorage implements SyncRoomStorage {
   final Map<String, TripSyncRoom> _rooms = {};
   final Map<String, RemoteTripSnapshot> _snapshots = {};
+  final List<SyncQueueItem> _queue = [];
   CloudBackendConfig _config = const CloudBackendConfig();
 
   @override
@@ -238,5 +291,16 @@ class InMemorySyncRoomStorage implements SyncRoomStorage {
   @override
   Future<void> saveCachedSnapshot(RemoteTripSnapshot snapshot) async {
     _snapshots[snapshot.inviteCode.toUpperCase()] = snapshot;
+  }
+
+  @override
+  Future<List<SyncQueueItem>> loadQueue() async =>
+      List<SyncQueueItem>.from(_queue);
+
+  @override
+  Future<void> saveQueue(List<SyncQueueItem> items) async {
+    _queue
+      ..clear()
+      ..addAll(items);
   }
 }
