@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/sync/sync_models.dart';
+import '../core/sync/sync_providers.dart';
 import '../features/expenses/domain/expense_comment_model.dart';
 import '../features/expenses/domain/expense_model.dart';
 import '../features/expenses/domain/recurring_expense_model.dart';
@@ -31,10 +33,29 @@ final tripRepositoryProvider = Provider<TripRepository>((ref) {
   return DriftTripRepository(db);
 });
 
-/// ExpenseRepository provider.
+/// ExpenseRepository provider wired cleanly into [SyncEngine] so local adds,
+/// edits, deletions, and settlements automatically queue & sync on shared trips.
 final expenseRepositoryProvider = Provider<ExpenseRepository>((ref) {
   final db = ref.watch(databaseProvider);
-  return DriftExpenseRepository(db);
+  final engine = ref.watch(syncEngineProvider);
+  return DriftExpenseRepository(
+    db,
+    null,
+    ({
+      required String tripId,
+      required String expenseId,
+      required bool isDelete,
+      Map<String, dynamic>? data,
+    }) {
+      engine.onLocalExpenseRepositoryChange(
+        tripId: tripId,
+        expenseId: expenseId,
+        operation:
+            isDelete ? SyncOperationType.delete : SyncOperationType.update,
+        data: data ?? const {},
+      );
+    },
+  );
 });
 
 /// ItineraryRepository provider.
@@ -60,7 +81,25 @@ final tripPhotoRepositoryProvider = Provider<TripPhotoRepository>((ref) {
 final recurringExpenseRepositoryProvider =
     Provider<RecurringExpenseRepository>((ref) {
   final db = ref.watch(databaseProvider);
-  return DriftRecurringExpenseRepository(db);
+  final engine = ref.watch(syncEngineProvider);
+  return DriftRecurringExpenseRepository(
+    db,
+    null,
+    ({
+      required String tripId,
+      required String expenseId,
+      required bool isDelete,
+      Map<String, dynamic>? data,
+    }) {
+      engine.onLocalExpenseRepositoryChange(
+        tripId: tripId,
+        expenseId: expenseId,
+        operation:
+            isDelete ? SyncOperationType.delete : SyncOperationType.update,
+        data: data ?? const {},
+      );
+    },
+  );
 });
 
 /// TripPlaceRepository provider.
