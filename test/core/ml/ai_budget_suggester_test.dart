@@ -39,7 +39,7 @@ void main() {
     });
 
     test('suggestBudget parses Gemini JSON response cleanly when generator is available', () async {
-      const service = AiBudgetSuggesterService(apiKey: 'fake-key');
+      const service = AiBudgetSuggesterService();
       final suggestion = await service.suggestBudget(
         destination: 'Manali',
         days: 5,
