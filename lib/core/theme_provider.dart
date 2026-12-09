@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_logger.dart';
+
 /// Notifier managing user-selected [ThemeMode] with SharedPreferences persistence.
 class AppThemeModeNotifier extends Notifier<ThemeMode> {
   static const String prefsKey = 'yeetrip_theme_mode';
@@ -30,8 +32,9 @@ class AppThemeModeNotifier extends Notifier<ThemeMode> {
       if (loaded != null) {
         state = loaded;
       }
-    } catch (_) {
+    } catch (e, st) {
       // Safe fallback in unit/widget tests without SharedPreferences channel
+      AppLogger.logError('Failed to load theme mode preference', e, st);
     }
   }
 
@@ -46,7 +49,9 @@ class AppThemeModeNotifier extends Notifier<ThemeMode> {
         ThemeMode.system => 'system',
       };
       await prefs.setString(prefsKey, encoded);
-    } catch (_) {}
+    } catch (e, st) {
+      AppLogger.logError('Failed to save theme mode preference', e, st);
+    }
   }
 
   /// Cycles through System -> Light -> Dark -> System.
