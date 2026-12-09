@@ -1,3 +1,4 @@
+import 'app_logger.dart';
 import 'constants/categories.dart';
 import 'money.dart';
 
@@ -545,7 +546,9 @@ class ReceiptParser {
         try {
           final paise = Money.decimalStringToPaise(rawNum);
           if (paise >= 10 && paise <= 500000000) return paise;
-        } catch (_) {}
+        } catch (e, st) {
+          AppLogger.logError('Receipt currency amount parse failed', e, st);
+        }
       }
     }
 
@@ -558,7 +561,9 @@ class ReceiptParser {
         try {
           final paise = Money.decimalStringToPaise(rawNum);
           if (paise >= 10 && paise <= 500000000) return paise;
-        } catch (_) {}
+        } catch (e, st) {
+          AppLogger.logError('Receipt decimal amount parse failed', e, st);
+        }
       }
     }
 
@@ -571,7 +576,9 @@ class ReceiptParser {
         try {
           final paise = Money.decimalStringToPaise(rawNum);
           if (paise >= 10 && paise <= 500000000) return paise;
-        } catch (_) {}
+        } catch (e, st) {
+          AppLogger.logError('Receipt slash-dash amount parse failed', e, st);
+        }
       }
     }
 
@@ -584,7 +591,9 @@ class ReceiptParser {
         try {
           final paise = Money.decimalStringToPaise(rawNum);
           if (paise >= 10 && paise <= 500000000) return paise;
-        } catch (_) {}
+        } catch (e, st) {
+          AppLogger.logError('Receipt integer amount parse failed', e, st);
+        }
       }
     }
 
@@ -635,7 +644,9 @@ class ReceiptParser {
         try {
           final paise = Money.decimalStringToPaise(rawNum);
           if (paise >= 100 && paise <= 500000000) results.add(paise);
-        } catch (_) {}
+        } catch (e, st) {
+          AppLogger.logError('Candidate currency amount parse failed', e, st);
+        }
       }
     }
 
@@ -647,7 +658,9 @@ class ReceiptParser {
         try {
           final paise = Money.decimalStringToPaise(rawNum);
           if (paise >= 100 && paise <= 500000000) results.add(paise);
-        } catch (_) {}
+        } catch (e, st) {
+          AppLogger.logError('Candidate decimal amount parse failed', e, st);
+        }
       }
     }
 
@@ -659,7 +672,9 @@ class ReceiptParser {
         try {
           final paise = Money.decimalStringToPaise(rawNum);
           if (paise >= 100 && paise <= 500000000) results.add(paise);
-        } catch (_) {}
+        } catch (e, st) {
+          AppLogger.logError('Candidate slash-dash amount parse failed', e, st);
+        }
       }
     }
 
