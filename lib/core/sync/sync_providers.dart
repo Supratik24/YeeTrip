@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/providers.dart';
+import '../app_logger.dart';
+import '../auth/auth_providers.dart';
 import 'local_share_server.dart';
 import 'remote_sync_repository.dart';
 import 'rest_remote_sync_repository.dart';
@@ -35,7 +37,9 @@ class CloudBackendConfigNotifier extends Notifier<CloudBackendConfig> {
       final loaded = await storage.loadCloudConfig();
       if (!ref.mounted) return;
       state = loaded;
-    } catch (_) {}
+    } catch (e, st) {
+      AppLogger.logError('Failed to load cloud backend config', e, st);
+    }
   }
 
   Future<void> saveConfig(CloudBackendConfig config) async {
@@ -54,10 +58,16 @@ final cloudBackendConfigProvider =
   CloudBackendConfigNotifier.new,
 );
 
-/// Provider for remote cloud sync server (local persistent cache + optional HTTPS REST).
+/// Provider for remote cloud sync server (local persistent cache + Firebase RTDB REST).
 final remoteSyncRepositoryProvider = Provider<RemoteSyncRepository>((ref) {
   final storage = ref.watch(syncRoomStorageProvider);
-  return HybridRemoteSyncRepository(storage: storage);
+  final authService = ref.watch(authServiceProvider);
+  return HybridRemoteSyncRepository(
+    storage: storage,
+    authTokenProvider: ({bool forceRefresh = false}) =>
+        authService.getIdToken(forceRefresh: forceRefresh),
+    currentUidProvider: () => authService.currentState.user?.uid,
+  );
 });
 
 /// Provider for YeeTrip sync engine.
