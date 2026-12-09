@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/providers.dart';
 import '../../features/expenses/domain/expense_model.dart';
 import '../../features/trips/domain/trip_model.dart';
+import '../app_logger.dart';
 import 'notification_models.dart';
 import 'notification_rule_engine.dart';
 import 'notification_service.dart';
@@ -37,8 +38,9 @@ class NotificationPreferencesNotifier extends Notifier<NotificationPreferences> 
       final prefs =
           await ref.read(tripNotificationServiceProvider).loadPreferences();
       state = prefs;
-    } catch (_) {
+    } catch (e, st) {
       // Safe fallback in isolated widget test environments without SharedPreferences channel
+      AppLogger.logError('Failed to load notification preferences', e, st);
     }
   }
 
@@ -46,7 +48,9 @@ class NotificationPreferencesNotifier extends Notifier<NotificationPreferences> 
     state = next;
     try {
       await ref.read(tripNotificationServiceProvider).savePreferences(next);
-    } catch (_) {}
+    } catch (e, st) {
+      AppLogger.logError('Failed to save notification preferences', e, st);
+    }
   }
 }
 
@@ -73,21 +77,27 @@ class DismissedNotificationsNotifier extends Notifier<Set<String>> {
       final ids =
           await ref.read(tripNotificationServiceProvider).loadDismissedIds();
       state = ids;
-    } catch (_) {}
+    } catch (e, st) {
+      AppLogger.logError('Failed to load dismissed notification IDs', e, st);
+    }
   }
 
   Future<void> dismiss(String id) async {
     state = {...state, id};
     try {
       await ref.read(tripNotificationServiceProvider).dismissNotification(id);
-    } catch (_) {}
+    } catch (e, st) {
+      AppLogger.logError('Failed to persist dismissed notification ID', e, st);
+    }
   }
 
   Future<void> dismissAll(Iterable<String> ids) async {
     state = {...state, ...ids};
     try {
       await ref.read(tripNotificationServiceProvider).dismissAll(ids);
-    } catch (_) {}
+    } catch (e, st) {
+      AppLogger.logError('Failed to persist dismissed notification IDs', e, st);
+    }
   }
 }
 
