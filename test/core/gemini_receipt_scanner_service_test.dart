@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:firebase_ai/firebase_ai.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yeetrip/core/constants/categories.dart';
 import 'package:yeetrip/core/gemini_receipt_scanner_service.dart';
@@ -76,6 +79,166 @@ void main() {
       expect(result.date, isNull);
       expect(result.suggestedCategory, equals(TripCategory.food.key));
       expect(result.confidence, equals(0.60));
+    });
+
+    test('defaults model name to gemini-3.5-flash-lite unless overridden', () {
+      expect(GeminiReceiptScannerService.defaultModelName, equals('gemini-3.5-flash-lite'));
+    });
+
+    test('throws GeminiReceiptException when receipt image file is missing or empty', () async {
+      final tempDir = await Directory.systemTemp.createTemp('yeetrip_gemini_test_');
+      addTearDown(() => tempDir.delete(recursive: true));
+
+      final emptyFile = File('${tempDir.path}/empty.jpg');
+      await emptyFile.writeAsBytes(const []);
+
+      const service = GeminiReceiptScannerService();
+
+      await expectLater(
+        service.scanReceiptImage('${tempDir.path}/does_not_exist.jpg'),
+        throwsA(
+          isA<GeminiReceiptException>().having(
+            (e) => e.message,
+            'message',
+            contains('not found'),
+          ),
+        ),
+      );
+
+      await expectLater(
+        service.scanReceiptImage(emptyFile.path),
+        throwsA(
+          isA<GeminiReceiptException>().having(
+            (e) => e.message,
+            'message',
+            contains('empty'),
+          ),
+        ),
+      );
+    });
+
+    test('throws GeminiReceiptException when Firebase is not initialized', () async {
+      final tempDir = await Directory.systemTemp.createTemp('yeetrip_gemini_uninit_');
+      addTearDown(() => tempDir.delete(recursive: true));
+
+      final imageFile = File('${tempDir.path}/bill.jpg');
+      await imageFile.writeAsBytes([1, 2, 3, 4]);
+
+      const service = GeminiReceiptScannerService();
+      expect(service.isAvailable, isFalse);
+
+      await expectLater(
+        service.scanReceiptImage(imageFile.path),
+        throwsA(
+          isA<GeminiReceiptException>().having(
+            (e) => e.message,
+            'message',
+            contains('Firebase is not initialized'),
+          ),
+        ),
+      );
+    });
+
+    test('scanReceiptImage uses configured model, detects MIME type, and parses response', () async {
+      final tempDir = await Directory.systemTemp.createTemp('yeetrip_gemini_scan_');
+      addTearDown(() => tempDir.delete(recursive: true));
+
+      final pngFile = File('${tempDir.path}/invoice.png');
+      await pngFile.writeAsBytes([137, 80, 78, 71]);
+
+      String? capturedModel;
+      String? capturedMimeType;
+      String? capturedPrompt;
+      int? capturedByteLength;
+
+      final service = GeminiReceiptScannerService(
+        visionCallerOverride: ({
+          required String modelName,
+          required String promptText,
+          required String mimeType,
+          required imageBytes,
+        }) async {
+          capturedModel = modelName;
+          capturedPrompt = promptText;
+          capturedMimeType = mimeType;
+          capturedByteLength = imageBytes.length;
+          return '''
+{
+  "merchantName": "Swiggy Instamart",
+  "totalAmount": 612.75,
+  "date": "2026-12-01",
+  "category": "Food",
+  "candidateAmounts": [612.75, 580.00],
+  "items": ["Coffee - 580.00"],
+  "rawTextSummary": "Swiggy Instamart Total 612.75"
+}
+''';
+        },
+      );
+
+      final result = await service.scanReceiptImage(pngFile.path);
+
+      expect(capturedModel, equals(GeminiReceiptScannerService.defaultModelName));
+      expect(capturedMimeType, equals('image/png'));
+      expect(capturedByteLength, equals(4));
+      expect(capturedPrompt, contains('Net Payable / Grand Total'));
+      expect(result.merchantName, equals('Swiggy Instamart'));
+      expect(result.amountPaise, equals(61275));
+      expect(result.imagePath, equals(pngFile.path));
+
+      await service.scanReceiptImage(pngFile.path, modelName: 'gemini-3.5-flash');
+      expect(capturedModel, equals('gemini-3.5-flash'));
+    });
+
+    test('maps Firebase AI quota and network errors to GeminiReceiptException', () async {
+      final tempDir = await Directory.systemTemp.createTemp('yeetrip_gemini_err_');
+      addTearDown(() => tempDir.delete(recursive: true));
+
+      final webpFile = File('${tempDir.path}/receipt.webp');
+      await webpFile.writeAsBytes([82, 73, 70, 70]);
+
+      final quotaService = GeminiReceiptScannerService(
+        visionCallerOverride: ({
+          required String modelName,
+          required String promptText,
+          required String mimeType,
+          required imageBytes,
+        }) async {
+          throw QuotaExceeded('quota exceeded');
+        },
+      );
+
+      await expectLater(
+        quotaService.scanReceiptImage(webpFile.path),
+        throwsA(
+          isA<GeminiReceiptException>().having(
+            (e) => e.message,
+            'message',
+            contains('quota exceeded'),
+          ),
+        ),
+      );
+
+      final emptyService = GeminiReceiptScannerService(
+        visionCallerOverride: ({
+          required String modelName,
+          required String promptText,
+          required String mimeType,
+          required imageBytes,
+        }) async =>
+            '   ',
+      );
+
+      await expectLater(
+        emptyService.scanReceiptImage(webpFile.path),
+        throwsA(
+          isA<GeminiReceiptException>().having(
+            (e) => e.message,
+            'message',
+            contains('did not return any response'),
+          ),
+        ),
+      );
     });
   });
 }
