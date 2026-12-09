@@ -1,11 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:firebase_ai/firebase_ai.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_generative_ai/google_generative_ai.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_logger.dart';
 import 'constants/categories.dart';
 import 'money.dart';
 import 'receipt_parser.dart';
@@ -19,31 +20,38 @@ class GeminiReceiptException implements Exception {
   String toString() => message;
 }
 
-/// Service that leverages Google Gemini Multimodal Vision AI model
+/// Signature for injecting a custom Gemini Vision call in unit tests.
+typedef GeminiVisionCaller = Future<String?> Function({
+  required String modelName,
+  required String promptText,
+  required String mimeType,
+  required Uint8List imageBytes,
+});
+
+/// Service that leverages Firebase AI Logic (Gemini Developer API)
 /// to analyze, transcribe, and structure physical receipts & tax invoices.
 class GeminiReceiptScannerService {
-  final String? apiKey;
+  final GeminiVisionCaller? visionCallerOverride;
 
-  const GeminiReceiptScannerService({this.apiKey});
+  const GeminiReceiptScannerService({
+    @visibleForTesting this.visionCallerOverride,
+  });
 
-  /// Default model identifier (Gemini 1.5 Flash is fast, multimodal, and cost-effective).
-  static const String defaultModelName = 'gemini-1.5-flash';
+  static const String _envModelName = String.fromEnvironment(
+    'GEMINI_MODEL',
+    defaultValue: 'gemini-3.5-flash-lite',
+  );
 
-  /// Whether a valid Gemini API key is configured.
-  bool get hasApiKey {
-    final k = apiKey;
-    return k != null && k.trim().isNotEmpty;
-  }
+  /// Default model identifier, configurable via `--dart-define GEMINI_MODEL`.
+  static const String defaultModelName =
+      _envModelName == '' ? 'gemini-3.5-flash-lite' : _envModelName;
+
+  /// Whether Firebase is initialized (or a test caller is injected) for AI requests.
+  bool get isAvailable =>
+      visionCallerOverride != null || Firebase.apps.isNotEmpty;
 
   /// Scans a receipt image file using the Gemini Multimodal Vision API.
   Future<ReceiptData> scanReceiptImage(String imagePath, {String? modelName}) async {
-    final key = apiKey?.trim();
-    if (key == null || key.isEmpty) {
-      throw const GeminiReceiptException(
-        'Gemini API key is required. Please set your Gemini API key in settings or the bill scanner.',
-      );
-    }
-
     final file = File(imagePath);
     if (!await file.exists()) {
       throw const GeminiReceiptException('Receipt image file not found on device.');
@@ -64,14 +72,16 @@ class GeminiReceiptScannerService {
     }
 
     try {
-      final model = GenerativeModel(
-        model: modelName ?? defaultModelName,
-        apiKey: key,
-        generationConfig: GenerationConfig(
-          responseMimeType: 'application/json',
-          temperature: 0.1,
-        ),
-      );
+      final resolvedModel =
+          (modelName != null && modelName.trim().isNotEmpty)
+              ? modelName.trim()
+              : defaultModelName;
+
+      if (visionCallerOverride == null && Firebase.apps.isEmpty) {
+        throw const GeminiReceiptException(
+          'Firebase is not initialized. Please complete Firebase setup and restart the app.',
+        );
+      }
 
       final promptText = '''
 You are an expert Indian physical receipt and tax invoice transcription engine.
@@ -98,14 +108,33 @@ Important Rules:
 - Return ONLY the raw JSON object.
 ''';
 
-      final response = await model.generateContent([
-        Content.multi([
-          TextPart(promptText),
-          DataPart(mimeType, bytes),
-        ]),
-      ]);
+      final String? rawResponseText;
+      if (visionCallerOverride != null) {
+        rawResponseText = await visionCallerOverride!(
+          modelName: resolvedModel,
+          promptText: promptText,
+          mimeType: mimeType,
+          imageBytes: bytes,
+        );
+      } else {
+        final model = FirebaseAI.googleAI().generativeModel(
+          model: resolvedModel,
+          generationConfig: GenerationConfig(
+            responseMimeType: 'application/json',
+            temperature: 0.1,
+          ),
+        );
 
-      final responseText = response.text?.trim();
+        final response = await model.generateContent([
+          Content.multi([
+            TextPart(promptText),
+            InlineDataPart(mimeType, bytes),
+          ]),
+        ]);
+        rawResponseText = response.text;
+      }
+
+      final responseText = rawResponseText?.trim();
       if (responseText == null || responseText.isEmpty) {
         throw const GeminiReceiptException('Gemini did not return any response for this image.');
       }
@@ -113,11 +142,19 @@ Important Rules:
       return parseGeminiJsonResponse(responseText).copyWith(imagePath: imagePath);
     } on GeminiReceiptException {
       rethrow;
+    } on InvalidApiKey {
+      throw const GeminiReceiptException('Invalid Gemini API key. Please check your Firebase configuration.');
+    } on QuotaExceeded {
+      throw const GeminiReceiptException('Gemini API quota exceeded. Please try again later.');
+    } on ServiceApiNotEnabled catch (e) {
+      throw GeminiReceiptException(e.message);
+    } on UnsupportedUserLocation catch (e) {
+      throw GeminiReceiptException(e.message);
     } catch (e) {
       debugPrint('Gemini Vision OCR API Error: $e');
       final errorStr = e.toString();
       if (errorStr.contains('API_KEY_INVALID') || errorStr.contains('API key not valid')) {
-        throw const GeminiReceiptException('Invalid Gemini API key. Please check your API key.');
+        throw const GeminiReceiptException('Invalid Gemini API key. Please check your Firebase configuration.');
       } else if (errorStr.contains('QUOTA_EXCEEDED') || errorStr.contains('Resource has been exhausted')) {
         throw const GeminiReceiptException('Gemini API quota exceeded. Please try again later.');
       } else if (errorStr.contains('SocketException') || errorStr.contains('Network is unreachable')) {
@@ -153,7 +190,9 @@ Important Rules:
       if (rawTotal != null) {
         try {
           amountPaise = Money.decimalStringToPaise(rawTotal.toString());
-        } catch (_) {}
+        } catch (e, st) {
+          AppLogger.logError('Failed to parse Gemini totalAmount', e, st);
+        }
       }
 
       // Date
@@ -177,7 +216,9 @@ Important Rules:
             if (paise >= 100 && !candidateAmounts.contains(paise)) {
               candidateAmounts.add(paise);
             }
-          } catch (_) {}
+          } catch (e, st) {
+            AppLogger.logError('Failed to parse Gemini candidateAmount', e, st);
+          }
         }
       }
       if (amountPaise != null && !candidateAmounts.contains(amountPaise)) {
@@ -220,7 +261,9 @@ Important Rules:
                 isTaxOrFee: isFee,
               ),
             );
-          } catch (_) {}
+          } catch (e, st) {
+            AppLogger.logError('Failed to parse Gemini lineItem', e, st);
+          }
         }
       } else if (items.isNotEmpty) {
         lineItems.addAll(ReceiptParser.extractLineItems(items));
@@ -260,7 +303,9 @@ Important Rules:
           if (y < 100) y += 2000;
           return DateTime(y, int.parse(parts[1]), int.parse(parts[0]));
         }
-      } catch (_) {}
+      } catch (e, st) {
+        AppLogger.logError('Failed to parse Gemini receipt date string', e, st);
+      }
     }
     return null;
   }
@@ -275,54 +320,7 @@ Important Rules:
   }
 }
 
-/// Notifier for persistent user-configured Gemini API key.
-class GeminiApiKeyNotifier extends Notifier<String?> {
-  static const String prefsKey = 'yeetrip_gemini_api_key';
-  bool _loaded = false;
-
-  @override
-  String? build() {
-    const envKey = String.fromEnvironment('GEMINI_API_KEY', defaultValue: '');
-    if (envKey.isNotEmpty) return envKey;
-    if (!_loaded) {
-      _loaded = true;
-      _loadAsync();
-    }
-    return null;
-  }
-
-  Future<void> _loadAsync() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final saved = prefs.getString(prefsKey);
-      if (!ref.mounted) return;
-      if (saved != null && saved.trim().isNotEmpty && (state == null || state!.isEmpty)) {
-        state = saved.trim();
-      }
-    } catch (_) {}
-  }
-
-  Future<void> setKey(String? key) async {
-    final normalized = key?.trim();
-    state = (normalized != null && normalized.isNotEmpty) ? normalized : null;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      if (state == null) {
-        await prefs.remove(prefsKey);
-      } else {
-        await prefs.setString(prefsKey, state!);
-      }
-    } catch (_) {}
-  }
-}
-
-/// Riverpod provider for user-configured Gemini API key.
-final geminiApiKeyProvider = NotifierProvider<GeminiApiKeyNotifier, String?>(
-  GeminiApiKeyNotifier.new,
-);
-
 /// Riverpod provider for [GeminiReceiptScannerService].
 final geminiReceiptScannerServiceProvider = Provider<GeminiReceiptScannerService>((ref) {
-  final apiKey = ref.watch(geminiApiKeyProvider);
-  return GeminiReceiptScannerService(apiKey: apiKey);
+  return const GeminiReceiptScannerService();
 });
