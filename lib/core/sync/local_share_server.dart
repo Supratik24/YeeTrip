@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
 
+import '../app_logger.dart';
 import 'remote_sync_repository.dart';
 import 'sync_models.dart';
 
@@ -15,21 +18,43 @@ typedef LivePushReceiver = Future<SyncReport> Function(
 /// bidirectional expense/traveler synchronization between devices without internet.
 class LocalShareServer {
   static const int preferredPort = 48273;
+  static const Duration defaultInactivityTimeout = Duration(minutes: 30);
+  static const int maxRequestBodyBytes = 2 * 1024 * 1024; // 2 MB
+  static const int _secretByteLength = 18; // 24 URL-safe base64url chars
+  static const Set<String> _reservedRoutePrefixes = {
+    'join',
+    'trip',
+    'trip.json',
+    'sync',
+  };
+
+  final Duration inactivityTimeout;
+  final Future<String?> Function() _findLocalIp;
+
+  LocalShareServer({
+    this.inactivityTimeout = defaultInactivityTimeout,
+    Future<String?> Function()? localIpFinder,
+  }) : _findLocalIp = localIpFinder ?? findLocalIpv4Address;
 
   HttpServer? _server;
   RemoteTripSnapshot? _activeSnapshot;
   LiveSnapshotLoader? _onSnapshotRequested;
   LivePushReceiver? _onPushItems;
   String? _localIp;
+  String? _secret;
+  Timer? _inactivityTimer;
 
   bool get isRunning => _server != null && _activeSnapshot != null;
   String? get activeTripId => _activeSnapshot?.trip.tripId;
   String? get activeInviteCode => _activeSnapshot?.inviteCode;
+  String? get secret => _secret;
   int? get port => _server?.port;
   String? get hostAddress =>
-      (_localIp != null && _server != null) ? '$_localIp:${_server!.port}' : null;
+      (_localIp != null && _server != null && _secret != null)
+          ? '$_localIp:${_server!.port}/$_secret'
+          : null;
 
-  /// Short clickable URL (~28-35 characters) for friends on the same Wi-Fi/Hotspot.
+  /// Short clickable URL (~52-60 characters) for friends on the same Wi-Fi/Hotspot.
   String? get clickableJoinUrl =>
       hostAddress != null ? 'http://$hostAddress/join' : null;
 
@@ -48,10 +73,13 @@ class LocalShareServer {
       _onPushItems = onPushItems;
     }
 
-    _localIp = await findLocalIpv4Address() ?? _localIp;
+    _localIp = await _findLocalIp() ?? _localIp;
     if (_localIp == null) {
       return null;
     }
+
+    // Generate a fresh secret every time sharing starts.
+    _secret = _generateSecret();
 
     if (_server == null) {
       try {
@@ -61,6 +89,7 @@ class LocalShareServer {
       }
       unawaited(_serveRequests(_server!));
     }
+    _resetInactivityTimer();
     return clickableJoinUrl;
   }
 
@@ -71,14 +100,63 @@ class LocalShareServer {
   }
 
   Future<void> stop() async {
+    _inactivityTimer?.cancel();
+    _inactivityTimer = null;
     final s = _server;
     _server = null;
     _activeSnapshot = null;
     _onSnapshotRequested = null;
     _onPushItems = null;
+    _secret = null;
     if (s != null) {
       await s.close(force: true);
     }
+  }
+
+  void _resetInactivityTimer() {
+    _inactivityTimer?.cancel();
+    if (_server == null) return;
+    _inactivityTimer = Timer(inactivityTimeout, () {
+      unawaited(stop());
+    });
+  }
+
+  static String _generateSecret() {
+    final rng = Random.secure();
+    final bytes = Uint8List(_secretByteLength);
+    for (var i = 0; i < bytes.length; i++) {
+      bytes[i] = rng.nextInt(256);
+    }
+    return base64UrlEncode(bytes).replaceAll('=', '');
+  }
+
+  static bool _constantTimeEquals(String a, String b) {
+    final bytesA = utf8.encode(a);
+    final bytesB = utf8.encode(b);
+    var diff = bytesA.length ^ bytesB.length;
+    final maxLen = bytesA.length > bytesB.length ? bytesA.length : bytesB.length;
+    for (var i = 0; i < maxLen; i++) {
+      final byteA = i < bytesA.length ? bytesA[i] : 0;
+      final byteB = i < bytesB.length ? bytesB[i] : 0;
+      diff |= byteA ^ byteB;
+    }
+    return diff == 0;
+  }
+
+  static Future<String?> _readBodyWithLimit(HttpRequest request) async {
+    if (request.contentLength > maxRequestBodyBytes) {
+      return null;
+    }
+    final builder = BytesBuilder(copy: false);
+    var totalBytes = 0;
+    await for (final chunk in request) {
+      totalBytes += chunk.length;
+      if (totalBytes > maxRequestBodyBytes) {
+        return null;
+      }
+      builder.add(chunk);
+    }
+    return utf8.decode(builder.takeBytes());
   }
 
   Future<RemoteTripSnapshot?> _resolveLiveSnapshot() async {
@@ -92,7 +170,9 @@ class LocalShareServer {
           _activeSnapshot = fresh;
           return fresh;
         }
-      } catch (_) {}
+      } catch (e, st) {
+        AppLogger.logError('Failed to refresh live LAN share snapshot', e, st);
+      }
     }
     return snap;
   }
@@ -100,6 +180,28 @@ class LocalShareServer {
   Future<void> _serveRequests(HttpServer server) async {
     await for (final request in server) {
       try {
+        final expectedSecret = _secret;
+        final segments = request.uri.pathSegments;
+        if (expectedSecret == null ||
+            segments.isEmpty ||
+            !_constantTimeEquals(segments.first, expectedSecret)) {
+          request.response
+            ..statusCode = HttpStatus.forbidden
+            ..write('Forbidden');
+          await request.response.close();
+          continue;
+        }
+
+        _resetInactivityTimer();
+
+        if (request.contentLength > maxRequestBodyBytes) {
+          request.response
+            ..statusCode = HttpStatus.requestEntityTooLarge
+            ..write('Request body exceeds 2 MB limit.');
+          await request.response.close();
+          continue;
+        }
+
         final snap = await _resolveLiveSnapshot();
         if (snap == null) {
           request.response
@@ -109,10 +211,28 @@ class LocalShareServer {
           continue;
         }
 
-        final path = request.uri.path;
+        final restSegments =
+            segments.sublist(1).where((s) => s.isNotEmpty).toList();
+        final path = restSegments.isEmpty ? '/' : '/${restSegments.join('/')}';
         if (path == '/sync/push' && request.method.toUpperCase() == 'POST') {
-          final bodyStr = await utf8.decodeStream(request);
-          final decoded = jsonDecode(bodyStr);
+          final bodyStr = await _readBodyWithLimit(request);
+          if (bodyStr == null) {
+            request.response
+              ..statusCode = HttpStatus.requestEntityTooLarge
+              ..write('Request body exceeds 2 MB limit.');
+            await request.response.close();
+            continue;
+          }
+          final Object? decoded;
+          try {
+            decoded = jsonDecode(bodyStr);
+          } catch (_) {
+            request.response
+              ..statusCode = HttpStatus.badRequest
+              ..write('Invalid JSON payload');
+            await request.response.close();
+            continue;
+          }
           if (decoded is! Map) {
             request.response
               ..statusCode = HttpStatus.badRequest
@@ -123,7 +243,7 @@ class LocalShareServer {
           final tripId = (decoded['tripId'] as String?) ?? snap.trip.tripId;
           final rawItems = decoded['items'] as List? ?? const [];
           final items = rawItems
-              .whereType<Map>()
+              .whereType<Map<dynamic, dynamic>>()
               .map((m) => SyncQueueItem.fromJson(Map<String, dynamic>.from(m)))
               .toList();
 
@@ -209,10 +329,17 @@ class LocalShareServer {
 ''');
           await request.response.close();
         }
-      } catch (_) {
+      } catch (e, st) {
+        AppLogger.logError('Error handling local share HTTP request', e, st);
         try {
           await request.response.close();
-        } catch (_) {}
+        } catch (closeErr, closeSt) {
+          AppLogger.logError(
+            'Failed to close local share HTTP response',
+            closeErr,
+            closeSt,
+          );
+        }
       }
     }
   }
@@ -231,22 +358,35 @@ class LocalShareServer {
         Map<String, dynamic>.from(map['trip'] as Map),
       ),
       travelers: (map['travelers'] as List? ?? const [])
-          .whereType<Map>()
+          .whereType<Map<dynamic, dynamic>>()
           .map((e) => SyncEntityRecord.fromJson(Map<String, dynamic>.from(e)))
           .toList(),
       expenses: (map['expenses'] as List? ?? const [])
-          .whereType<Map>()
+          .whereType<Map<dynamic, dynamic>>()
           .map((e) => SyncEntityRecord.fromJson(Map<String, dynamic>.from(e)))
           .toList(),
     );
   }
 
   static String _normalizeHostPort(String hostPort) {
-    return hostPort
+    var cleaned = hostPort
         .trim()
-        .replaceFirst(RegExp(r'^https?://', caseSensitive: false), '')
-        .split('/')
-        .first;
+        .replaceFirst(RegExp(r'^https?://', caseSensitive: false), '');
+    final queryIdx = cleaned.indexOf('?');
+    if (queryIdx != -1) cleaned = cleaned.substring(0, queryIdx);
+    final fragIdx = cleaned.indexOf('#');
+    if (fragIdx != -1) cleaned = cleaned.substring(0, fragIdx);
+
+    final parts = cleaned.split('/').where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return '';
+    final authority = parts.first;
+    if (parts.length == 1) return authority;
+
+    final candidateSecret = parts[1];
+    if (_reservedRoutePrefixes.contains(candidateSecret.toLowerCase())) {
+      return authority;
+    }
+    return '$authority/$candidateSecret';
   }
 
   /// Fetches a [RemoteTripSnapshot] from another YeeTrip device on the same Wi-Fi/Hotspot.
