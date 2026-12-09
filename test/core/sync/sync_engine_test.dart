@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -200,7 +203,7 @@ void main() {
           'category': 'Stay',
           'paidBy': tripB.travelers.first.id,
           'createdAt': DateTime.now().toUtc().toIso8601String(),
-          'splits': [],
+          'splits': <Map<String, dynamic>>[],
         },
       );
       await engineA.syncTrip(tripId);
@@ -304,7 +307,7 @@ void main() {
       }
       addTearDown(server.stop);
 
-      final peerAddress = '127.0.0.1:${server.port}';
+      final peerAddress = '127.0.0.1:${server.port}/${server.secret}';
       final fetched = await LocalShareServer.fetchFromHost(peerAddress);
       final joinedTrip = await peerEngine.joinFromSnapshot(
         fetched,
@@ -381,6 +384,84 @@ void main() {
       );
       expect(disabled.isConfigured, isFalse);
       expect(disabled.normalizedUrl, isEmpty);
+    });
+
+    test('HybridRemoteSyncRepository attaches Firebase ID token as auth param and writes member UID', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+
+      String? capturedAuthQuery;
+      Map<String, dynamic>? capturedRoomBody;
+      final roomStore = <String, dynamic>{};
+
+      server.listen((req) async {
+        capturedAuthQuery = req.uri.queryParameters['auth'];
+        if (req.method == 'GET') {
+          final code = req.uri.pathSegments[1].replaceAll('.json', '');
+          if (!roomStore.containsKey(code)) {
+            req.response
+              ..statusCode = HttpStatus.notFound
+              ..write('null');
+          } else {
+            req.response
+              ..statusCode = HttpStatus.ok
+              ..write(jsonEncode(roomStore[code]));
+          }
+        } else if (req.method == 'PUT') {
+          final body = await utf8.decodeStream(req);
+          final code = req.uri.pathSegments[1].replaceAll('.json', '');
+          capturedRoomBody = jsonDecode(body) as Map<String, dynamic>;
+          roomStore[code] = capturedRoomBody;
+          req.response
+            ..statusCode = HttpStatus.ok
+            ..write(body);
+        }
+        await req.response.close();
+      });
+
+      final repo = HybridRemoteSyncRepository(
+        storage: InMemorySyncRoomStorage(),
+        initialConfig: CloudBackendConfig(
+          serverUrl: 'http://127.0.0.1:${server.port}',
+        ),
+        authTokenProvider: ({bool forceRefresh = false}) async =>
+            'firebase-live-jwt',
+        currentUidProvider: () => 'uid-host-123',
+      );
+
+      final now = DateTime.utc(2026, 12, 8, 12, 0);
+      final code = await repo.createSyncRoom(
+        tripId: 'trip-auth-1',
+        tripName: 'Ooty Hills',
+        initialTripRecord: SyncEntityRecord(
+          entityId: 'trip-auth-1',
+          entityType: SyncEntityType.trip,
+          tripId: 'trip-auth-1',
+          version: 1,
+          updatedAt: now,
+          data: {
+            'name': 'Ooty Hills',
+            'totalBudgetPaise': 2000000,
+            'days': 2,
+            'currency': 'INR',
+            'createdAt': now.toIso8601String(),
+          },
+        ),
+        initialTravelers: [
+          SyncEntityRecord(
+            entityId: 'tr-1',
+            entityType: SyncEntityType.traveler,
+            tripId: 'trip-auth-1',
+            version: 1,
+            updatedAt: now,
+            data: const {'name': 'Aarav'},
+          ),
+        ],
+      );
+
+      expect(code, isNotEmpty);
+      expect(capturedAuthQuery, equals('firebase-live-jwt'));
+      expect(capturedRoomBody?['members'], equals({'uid-host-123': true}));
     });
   });
 }
