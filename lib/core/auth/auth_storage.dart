@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../app_logger.dart';
 import 'auth_models.dart';
 
 /// Secure token & profile persistence abstraction.
@@ -32,7 +33,9 @@ class SharedPrefsAuthStorage implements AuthStorage {
       final prefs = await SharedPreferences.getInstance();
       final serialized = jsonEncode(profile.toJson());
       await prefs.setString(_profileKey, serialized);
-    } catch (_) {}
+    } catch (e, st) {
+      AppLogger.logError('Failed to save stored user profile', e, st);
+    }
   }
 
   @override
@@ -40,7 +43,9 @@ class SharedPrefsAuthStorage implements AuthStorage {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_profileKey);
-    } catch (_) {}
+    } catch (e, st) {
+      AppLogger.logError('Failed to clear stored user profile', e, st);
+    }
   }
 }
 
