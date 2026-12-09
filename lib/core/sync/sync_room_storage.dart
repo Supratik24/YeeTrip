@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../app_logger.dart';
 import 'remote_sync_repository.dart';
 import 'sync_models.dart';
 
@@ -113,7 +114,9 @@ class SharedPrefsSyncRoomStorage implements SyncRoomStorage {
         for (final e in current.entries) e.key: e.value.toJson(),
       });
       await prefs.setString(_roomsKey, encoded);
-    } catch (_) {}
+    } catch (e, st) {
+      AppLogger.logError('Failed to save sync room', e, st);
+    }
   }
 
   @override
@@ -126,7 +129,9 @@ class SharedPrefsSyncRoomStorage implements SyncRoomStorage {
         for (final e in current.entries) e.key: e.value.toJson(),
       });
       await prefs.setString(_roomsKey, encoded);
-    } catch (_) {}
+    } catch (e, st) {
+      AppLogger.logError('Failed to remove sync room', e, st);
+    }
   }
 
   @override
@@ -144,7 +149,9 @@ class SharedPrefsSyncRoomStorage implements SyncRoomStorage {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      AppLogger.logError('Failed to load cloud backend config', e, st);
+    }
     return defaultCloudConfig;
   }
 
@@ -153,7 +160,9 @@ class SharedPrefsSyncRoomStorage implements SyncRoomStorage {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_configKey, jsonEncode(config.toJson()));
-    } catch (_) {}
+    } catch (e, st) {
+      AppLogger.logError('Failed to save cloud backend config', e, st);
+    }
   }
 
   @override
@@ -191,7 +200,9 @@ class SharedPrefsSyncRoomStorage implements SyncRoomStorage {
         for (final e in current.entries) e.key: _snapshotToJson(e.value),
       });
       await prefs.setString(_snapshotsKey, encoded);
-    } catch (_) {}
+    } catch (e, st) {
+      AppLogger.logError('Failed to save cached snapshot', e, st);
+    }
   }
 
   @override
@@ -203,7 +214,7 @@ class SharedPrefsSyncRoomStorage implements SyncRoomStorage {
       final decoded = jsonDecode(raw);
       if (decoded is! List) return const [];
       return decoded
-          .whereType<Map>()
+          .whereType<Map<dynamic, dynamic>>()
           .map((m) => SyncQueueItem.fromJson(Map<String, dynamic>.from(m)))
           .toList();
     } catch (_) {
@@ -217,7 +228,9 @@ class SharedPrefsSyncRoomStorage implements SyncRoomStorage {
       final prefs = await SharedPreferences.getInstance();
       final encoded = jsonEncode(items.map((i) => i.toJson()).toList());
       await prefs.setString(_queueKey, encoded);
-    } catch (_) {}
+    } catch (e, st) {
+      AppLogger.logError('Failed to save sync queue', e, st);
+    }
   }
 
   static Map<String, dynamic> _snapshotToJson(RemoteTripSnapshot snap) => {
@@ -236,11 +249,11 @@ class SharedPrefsSyncRoomStorage implements SyncRoomStorage {
         Map<String, dynamic>.from(tripJson),
       );
       final travelers = (json['travelers'] as List? ?? const [])
-          .whereType<Map>()
+          .whereType<Map<dynamic, dynamic>>()
           .map((m) => SyncEntityRecord.fromJson(Map<String, dynamic>.from(m)))
           .toList();
       final expenses = (json['expenses'] as List? ?? const [])
-          .whereType<Map>()
+          .whereType<Map<dynamic, dynamic>>()
           .map((m) => SyncEntityRecord.fromJson(Map<String, dynamic>.from(m)))
           .toList();
       return RemoteTripSnapshot(
