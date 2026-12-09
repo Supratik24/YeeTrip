@@ -227,11 +227,32 @@ void main() {
       expect(lanParsed?.hasLanHost, isTrue);
       expect(lanParsed?.lanHost, '192.168.1.40:45231');
 
+      const secret = 'AbCdEfGhIjKlMnOpQrStUvWx';
+      final lanWithSecretParsed = TripInviteCodec.extract(
+        'Join on Wi-Fi: http://192.168.1.40:45231/$secret/join Invite Code: COO-980',
+      );
+      expect(lanWithSecretParsed?.hasLanHost, isTrue);
+      expect(lanWithSecretParsed?.inviteCode, 'COO-980');
+      expect(lanWithSecretParsed?.lanHost, '192.168.1.40:45231/$secret');
+
+      final lanTripWithSecretParsed = TripInviteCodec.extract(
+        'http://192.168.1.40:45231/$secret/trip',
+      );
+      expect(lanTripWithSecretParsed?.lanHost, '192.168.1.40:45231/$secret');
+
       final deepLanParsed = TripInviteCodec.extract(
         'yeetrip://join?code=COO-980&host=192.168.1.40:45231',
       );
       expect(deepLanParsed?.inviteCode, 'COO-980');
       expect(deepLanParsed?.lanHost, '192.168.1.40:45231');
+
+      final encodedWithSecretQr = TripInviteCodec.encodeQrUri(
+        hostSnapshot,
+        lanHost: '192.168.1.40:45231/$secret',
+      );
+      final decodedSecretQr = TripInviteCodec.extract(encodedWithSecretQr.uri);
+      expect(decodedSecretQr?.lanHost, '192.168.1.40:45231/$secret');
+      expect(decodedSecretQr?.inviteCode, roomA.inviteCode);
     });
   });
 }
