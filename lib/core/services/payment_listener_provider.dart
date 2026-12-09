@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../app_logger.dart';
 import 'payment_notification_parser.dart';
 
 /// Native Android bridge & persistent inbox for auto-detected payment notifications.
@@ -30,18 +31,24 @@ class PaymentListenerService {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     try {
       await _channel.invokeMethod<void>('openNotificationListenerSettings');
-    } catch (_) {}
+    } catch (e, st) {
+      AppLogger.logError('Failed to open notification listener settings', e, st);
+    }
   }
 
   Future<void> setNativeListeningEnabled(bool enabled) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_enabledKey, enabled);
-    } catch (_) {}
+    } catch (e, st) {
+      AppLogger.logError('Failed to persist payment auto-log setting', e, st);
+    }
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       try {
         await _channel.invokeMethod<void>('setAutoLogEnabled', enabled);
-      } catch (_) {}
+      } catch (e, st) {
+        AppLogger.logError('Failed to update native auto-log setting', e, st);
+      }
     }
   }
 
@@ -87,7 +94,7 @@ class PaymentListenerService {
       final decoded = jsonDecode(raw);
       if (decoded is! List) return const [];
       return decoded
-          .whereType<Map>()
+          .whereType<Map<dynamic, dynamic>>()
           .map((m) => DetectedPaymentEvent.fromJson(Map<String, dynamic>.from(m)))
           .where((e) => e.amountPaise > 0)
           .toList();
@@ -103,7 +110,9 @@ class PaymentListenerService {
         _prefsKey,
         jsonEncode(events.take(20).map((e) => e.toJson()).toList()),
       );
-    } catch (_) {}
+    } catch (e, st) {
+      AppLogger.logError('Failed to save detected payment events', e, st);
+    }
   }
 }
 
