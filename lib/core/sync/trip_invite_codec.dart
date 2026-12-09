@@ -55,7 +55,7 @@ class TripInviteCodec {
     caseSensitive: false,
   );
   static final RegExp _lanHttpPattern = RegExp(
-    r'https?://(\d{1,3}(?:\.\d{1,3}){3}:\d+)[^\s<>"]*',
+    r'https?://(\d{1,3}(?:\.\d{1,3}){3}:\d+(?:/(?!(?:join|trip(?:\.json)?|sync)(?:[/?#\s<>"]|$))[A-Za-z0-9\-_]+)?)(?:[^\s<>"]*)',
     caseSensitive: false,
   );
   static final RegExp _tokenPattern = RegExp(
