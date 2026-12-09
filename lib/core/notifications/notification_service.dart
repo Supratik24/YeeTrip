@@ -5,6 +5,7 @@ import 'package:timezone/data/latest.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../../features/trips/domain/trip_model.dart';
+import '../app_logger.dart';
 import 'notification_models.dart';
 
 /// Abstraction for local notification delivery & scheduling, mockable in unit/widget tests.
@@ -181,7 +182,9 @@ class FlutterLocalNotificationClient implements LocalNotificationClient {
   Future<void> cancelNotification(int id) async {
     try {
       await _plugin.cancel(id: id);
-    } catch (_) {}
+    } catch (e, st) {
+      AppLogger.logError('Failed to cancel local notification $id', e, st);
+    }
   }
 }
 
