@@ -1,8 +1,9 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:firebase_ai/firebase_ai.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_generative_ai/google_generative_ai.dart';
 
 import '../../features/budget/domain/rebalance.dart';
 import '../constants/categories.dart';
@@ -52,17 +53,12 @@ class AiBudgetException implements Exception {
   String toString() => message;
 }
 
-/// Generates trip budget suggestions using Google Gemini (when API key is present)
+/// Generates trip budget suggestions using Firebase AI Logic (Gemini Developer API)
 /// with a fast, deterministic destination-aware offline heuristic engine.
 class AiBudgetSuggesterService {
-  final String? apiKey;
+  const AiBudgetSuggesterService();
 
-  const AiBudgetSuggesterService({this.apiKey});
-
-  bool get hasApiKey {
-    final k = apiKey?.trim();
-    return k != null && k.isNotEmpty;
-  }
+  bool get isAiAvailable => Firebase.apps.isNotEmpty;
 
   /// Suggests a trip budget using Gemini AI when configured and enabled,
   /// or falls back to [suggestOffline].
@@ -82,7 +78,7 @@ class AiBudgetSuggesterService {
         : currencyCode.trim().toUpperCase();
     final trimmedDest = destination.trim();
 
-    if (preferAi && (hasApiKey || rawGeneratorOverride != null)) {
+    if (preferAi && (isAiAvailable || rawGeneratorOverride != null)) {
       final prompt = buildPrompt(
         destination: trimmedDest.isEmpty ? 'General leisure getaway' : trimmedDest,
         days: normalizedDays,
@@ -113,14 +109,12 @@ class AiBudgetSuggesterService {
   }
 
   Future<String> _callGemini(String prompt) async {
-    final key = apiKey?.trim();
-    if (key == null || key.isEmpty) {
-      throw const AiBudgetException('Gemini API key is missing.');
+    if (Firebase.apps.isEmpty) {
+      throw const AiBudgetException('Firebase AI Logic is not initialized yet.');
     }
     try {
-      final model = GenerativeModel(
+      final model = FirebaseAI.googleAI().generativeModel(
         model: GeminiReceiptScannerService.defaultModelName,
-        apiKey: key,
         generationConfig: GenerationConfig(
           responseMimeType: 'application/json',
           temperature: 0.2,
@@ -457,6 +451,5 @@ Rules:
 
 /// Riverpod provider for [AiBudgetSuggesterService].
 final aiBudgetSuggesterServiceProvider = Provider<AiBudgetSuggesterService>((ref) {
-  final apiKey = ref.watch(geminiApiKeyProvider);
-  return AiBudgetSuggesterService(apiKey: apiKey);
+  return const AiBudgetSuggesterService();
 });
