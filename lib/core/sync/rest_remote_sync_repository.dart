@@ -2,11 +2,22 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import '../app_logger.dart';
 import 'conflict_resolver.dart';
 import 'local_share_server.dart';
 import 'remote_sync_repository.dart';
 import 'sync_models.dart';
 import 'sync_room_storage.dart';
+
+typedef FirebaseAuthTokenProvider = Future<String?> Function({bool forceRefresh});
+typedef CurrentUidProvider = String? Function();
+
+class _UnauthorizedRestException implements Exception {
+  final String message;
+  const _UnauthorizedRestException(this.message);
+  @override
+  String toString() => message;
+}
 
 /// Persistent + HTTPS REST + Same-Wi-Fi/Hotspot P2P sync repository.
 ///
@@ -23,6 +34,8 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
   final ConflictResolver _resolver;
   final Random _random;
   final HttpClient? _httpClient;
+  final FirebaseAuthTokenProvider? _authTokenProvider;
+  final CurrentUidProvider? _currentUidProvider;
 
   bool _isOnline = true;
   CloudBackendConfig _config = const CloudBackendConfig();
@@ -31,6 +44,7 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
   final Map<String, RemoteTripSnapshot> _cachedByCode = {};
   final Map<String, String> _codeByTripId = {};
   final Map<String, String> _lanHostByCode = {};
+  final Map<String, Map<String, bool>> _membersByCode = {};
 
   HybridRemoteSyncRepository({
     SyncRoomStorage? storage,
@@ -38,6 +52,8 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
     Random? random,
     this._httpClient,
     CloudBackendConfig? initialConfig,
+    this._authTokenProvider,
+    this._currentUidProvider,
   })  : _storage = storage ?? SharedPrefsSyncRoomStorage(),
         _resolver = resolver ?? const ConflictResolver(),
         _random = random ?? Random.secure(),
@@ -148,8 +164,15 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
         final candidate = generateInviteCode(tripName);
         if (_cachedByCode.containsKey(candidate)) continue;
         if (hasCloudBackend) {
-          final taken = await _getRoomFromRest(candidate);
-          if (taken != null) continue;
+          try {
+            final taken = await _getRoomFromRest(candidate);
+            if (taken != null) continue;
+          } on _UnauthorizedRestException {
+            // Room belongs to another member (or guest lacks auth); treat collision check safely.
+            if ((_currentUidProvider?.call() ?? '').isNotEmpty) {
+              continue;
+            }
+          }
         }
         code = candidate;
         break;
@@ -159,7 +182,12 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
       }
     } else if (hasCloudBackend) {
       // Room already exists locally: never clobber existing remote room data.
-      final existingRemote = await _getRoomFromRest(code);
+      RemoteTripSnapshot? existingRemote;
+      try {
+        existingRemote = await _getRoomFromRest(code);
+      } on _UnauthorizedRestException {
+        existingRemote = await _joinAndGetRoom(code);
+      }
       if (existingRemote != null) {
         await cacheSnapshot(existingRemote);
         return code;
@@ -192,7 +220,12 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
     final normalizedCode = inviteCode.trim().toUpperCase();
 
     if (hasCloudBackend) {
-      final remote = await _getRoomFromRest(normalizedCode);
+      RemoteTripSnapshot? remote;
+      try {
+        remote = await _getRoomFromRest(normalizedCode);
+      } on _UnauthorizedRestException {
+        remote = await _joinAndGetRoom(normalizedCode);
+      }
       if (remote != null) {
         await cacheSnapshot(remote);
         return remote;
@@ -237,8 +270,14 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
       }
     }
 
-    final remoteBefore =
-        hasCloudBackend ? await _getRoomFromRest(normalizedCode) : null;
+    RemoteTripSnapshot? remoteBefore;
+    if (hasCloudBackend) {
+      try {
+        remoteBefore = await _getRoomFromRest(normalizedCode);
+      } on _UnauthorizedRestException {
+        remoteBefore = await _joinAndGetRoom(normalizedCode);
+      }
+    }
     final current = remoteBefore ?? _cachedByCode[normalizedCode];
 
     if (current == null) {
@@ -379,8 +418,12 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
     final normalizedCode = inviteCode.trim().toUpperCase();
     RemoteTripSnapshot? snap;
     if (hasCloudBackend) {
-      snap = await _getRoomFromRest(normalizedCode, includeDeleted: true) ??
-          _cachedByCode[normalizedCode];
+      try {
+        snap = await _getRoomFromRest(normalizedCode, includeDeleted: true);
+      } on _UnauthorizedRestException {
+        snap = await _joinAndGetRoom(normalizedCode, includeDeleted: true);
+      }
+      snap ??= _cachedByCode[normalizedCode];
     } else {
       final lanHost = _lanHostByCode[normalizedCode];
       if (lanHost != null && lanHost.isNotEmpty) {
@@ -412,9 +455,24 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
     return changes;
   }
 
-  Uri _buildRoomUri(String code, {String? childPath}) {
+  Future<Uri> _buildRoomUri(
+    String code, {
+    String? childPath,
+    bool forceRefreshAuth = false,
+  }) async {
     final base = _config.normalizedUrl;
-    final token = _config.authToken?.trim();
+    String? token;
+    if (_authTokenProvider != null) {
+      try {
+        token = (await _authTokenProvider(forceRefresh: forceRefreshAuth))
+            ?.trim();
+      } catch (e, st) {
+        AppLogger.logError('Failed to resolve Firebase auth token', e, st);
+      }
+    }
+    token = (token != null && token.isNotEmpty)
+        ? token
+        : _config.authToken?.trim();
     final suffix = childPath != null ? '/$childPath' : '';
     final path = '$base/yeetrip_rooms/$code$suffix.json';
     if (token != null && token.isNotEmpty) {
@@ -423,7 +481,55 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
     return Uri.parse(path);
   }
 
-  Future<void> _putEntityToRest(String code, SyncEntityRecord record) async {
+  Future<RemoteTripSnapshot?> _joinAndGetRoom(
+    String code, {
+    bool includeDeleted = false,
+  }) async {
+    final uid = _currentUidProvider?.call()?.trim();
+    if (uid == null || uid.isEmpty) {
+      throw const _UnauthorizedRestException(
+        'Sign in with your account to access synced cloud trips.',
+      );
+    }
+    final joined = await _joinRoomMembership(code, uid);
+    if (!joined) return null;
+    try {
+      return await _getRoomFromRest(code, includeDeleted: includeDeleted);
+    } on _UnauthorizedRestException {
+      return null;
+    }
+  }
+
+  Future<bool> _joinRoomMembership(String code, String uid) async {
+    final client = _httpClient ?? HttpClient();
+    client.connectionTimeout = const Duration(seconds: 10);
+    try {
+      final uri = await _buildRoomUri(code, childPath: 'members/$uid');
+      final req = await client.putUrl(uri);
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode(true));
+      final res = await req.close().timeout(const Duration(seconds: 10));
+      await res.drain<void>();
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final existing = _membersByCode[code] ?? <String, bool>{};
+        _membersByCode[code] = {...existing, uid: true};
+        return true;
+      }
+      return false;
+    } catch (_) {
+      return false;
+    } finally {
+      if (_httpClient == null) {
+        client.close();
+      }
+    }
+  }
+
+  Future<void> _putEntityToRest(
+    String code,
+    SyncEntityRecord record, {
+    bool forceRefreshAuth = false,
+  }) async {
     final String childPath;
     switch (record.entityType) {
       case SyncEntityType.trip:
@@ -442,11 +548,21 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
     final client = _httpClient ?? HttpClient();
     client.connectionTimeout = const Duration(seconds: 10);
     try {
-      final req = await client.putUrl(_buildRoomUri(code, childPath: childPath));
+      final uri = await _buildRoomUri(
+        code,
+        childPath: childPath,
+        forceRefreshAuth: forceRefreshAuth,
+      );
+      final req = await client.putUrl(uri);
       req.headers.contentType = ContentType.json;
       req.write(jsonEncode(record.toJson()));
       final res = await req.close().timeout(const Duration(seconds: 10));
       await res.drain<void>();
+      if ((res.statusCode == 401 || res.statusCode == 403) &&
+          !forceRefreshAuth &&
+          _authTokenProvider != null) {
+        return await _putEntityToRest(code, record, forceRefreshAuth: true);
+      }
       if (res.statusCode < 200 || res.statusCode >= 300) {
         throw Exception('Cloud server returned HTTP ${res.statusCode}');
       }
@@ -457,12 +573,27 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
     }
   }
 
-  Future<void> _putRoomToRest(RemoteTripSnapshot snapshot) async {
+  Future<void> _putRoomToRest(
+    RemoteTripSnapshot snapshot, {
+    bool forceRefreshAuth = false,
+  }) async {
     final client = _httpClient ?? HttpClient();
     client.connectionTimeout = const Duration(seconds: 10);
     try {
-      final req = await client.putUrl(_buildRoomUri(snapshot.inviteCode));
+      final uri = await _buildRoomUri(
+        snapshot.inviteCode,
+        forceRefreshAuth: forceRefreshAuth,
+      );
+      final req = await client.putUrl(uri);
       req.headers.contentType = ContentType.json;
+      final currentUid = _currentUidProvider?.call()?.trim();
+      final members = <String, bool>{
+        ...?_membersByCode[snapshot.inviteCode],
+        if (currentUid != null && currentUid.isNotEmpty) currentUid: true,
+      };
+      if (members.isNotEmpty) {
+        _membersByCode[snapshot.inviteCode] = members;
+      }
       final body = jsonEncode({
         'inviteCode': snapshot.inviteCode,
         'trip': snapshot.trip.toJson(),
@@ -472,11 +603,17 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
         'expenses': {
           for (final e in snapshot.expenses) e.entityId: e.toJson(),
         },
+        if (members.isNotEmpty) 'members': members,
         'updatedAt': DateTime.now().toUtc().toIso8601String(),
       });
       req.write(body);
       final res = await req.close().timeout(const Duration(seconds: 10));
       await res.drain<void>();
+      if ((res.statusCode == 401 || res.statusCode == 403) &&
+          !forceRefreshAuth &&
+          _authTokenProvider != null) {
+        return await _putRoomToRest(snapshot, forceRefreshAuth: true);
+      }
       if (res.statusCode < 200 || res.statusCode >= 300) {
         throw Exception('Cloud server returned HTTP ${res.statusCode}');
       }
@@ -490,14 +627,31 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
   Future<RemoteTripSnapshot?> _getRoomFromRest(
     String code, {
     bool includeDeleted = false,
+    bool forceRefreshAuth = false,
   }) async {
     final client = _httpClient ?? HttpClient();
     client.connectionTimeout = const Duration(seconds: 10);
     try {
-      final req = await client.getUrl(_buildRoomUri(code));
+      final uri = await _buildRoomUri(
+        code,
+        forceRefreshAuth: forceRefreshAuth,
+      );
+      final req = await client.getUrl(uri);
       final res = await req.close().timeout(const Duration(seconds: 10));
       final text = await utf8.decodeStream(res);
       if (res.statusCode == 404) return null;
+      if (res.statusCode == 401 || res.statusCode == 403) {
+        if (!forceRefreshAuth && _authTokenProvider != null) {
+          return await _getRoomFromRest(
+            code,
+            includeDeleted: includeDeleted,
+            forceRefreshAuth: true,
+          );
+        }
+        throw _UnauthorizedRestException(
+          'Cloud server returned HTTP ${res.statusCode}',
+        );
+      }
       if (res.statusCode < 200 || res.statusCode >= 300) {
         throw Exception('Cloud server returned HTTP ${res.statusCode}');
       }
@@ -505,6 +659,13 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
 
       final decoded = jsonDecode(text);
       if (decoded is! Map) return null;
+      final rawMembers = decoded['members'];
+      if (rawMembers is Map) {
+        _membersByCode[code] = {
+          for (final entry in rawMembers.entries)
+            if (entry.value == true) entry.key.toString(): true,
+        };
+      }
       final tripRaw = decoded['trip'];
       if (tripRaw is! Map) return null;
 
