@@ -1,192 +1,233 @@
 # YeeTrip
 
-**YeeTrip** is a group trip budget and expense-splitting mobile app crafted specifically for Indian travelers and domestic/international group travel. Everything works natively offline with zero network dependency required, while offering optional cloud sync, on-device OCR bill parsing, ML spending predictions, and user account management.
+**YeeTrip** is an offline-first group trip budget, expense-splitting, and itinerary planning Flutter app tailored for Indian travelers (`INR ₹` with exact integer paise math and Indian numbering like `₹1,25,000`).
+
+Core trip planning, budgeting, expense splitting, settle-up, maps, on-device OCR, and local Wi-Fi sharing run **without creating an account or setting up Firebase**. Cloud authentication, Gemini Vision AI receipt parsing, and Realtime Database sync require completing your own Firebase project setup (see [Setup](#setup)).
 
 ---
 
-## 🌟 Key Highlights & Features
+## Current Feature Status
 
-### Core Budgeting & Splitting
-- **INR (₹) Native with Exact Integer Paise Precision**: All currency is stored and calculated strictly as integer paise (`1 INR = 100 paise`). `double` is never used for money anywhere in logic or storage, guaranteeing zero floating-point rounding errors.
-- **Indian Numbering System**: Formatting respects standard Indian comma groupings (e.g. `₹1,25,000` and `₹2,400.50`).
-- **Dynamic 100% Budget Rebalancer**: Six core categories (*Stay*, *Food*, *Transport*, *Activities*, *Shopping*, *Buffer*) with interactive sliders that always total exactly 100% using proportional scaling and largest-remainder adjustments.
-- **4 Flexible Expense Split Modes**:
-  1. *Equal*: Leftover paise (`amount % n`) are distributed deterministically to the first travelers in fixed ID order so splits sum *exactly* to the total.
-  2. *Percentage*: Largest-remainder rounding ensures 100% split precision down to 1 paisa.
-  3. *Shares (Weights)*: Proportional distribution with largest-remainder balancing.
-  4. *Exact*: Validates exact amounts in paise with descriptive difference feedback.
-- **Visual Dashboard & "Cooked Meter"**:
-  - Live metric cards: Total budget, per-person budget, per-day budget, remaining/over budget.
-  - "Cooked meter" status: **Chill** (<50%), **Careful** (50–80%), **Slightly cooked** (80–100%), and **Fully cooked** (>100%).
-  - Planned vs. actual expenditure bars (turns to error color when exceeding planned category budget).
-  - Planned category distribution pie chart via `fl_chart`.
-- **Greedy Settle-Up Engine & UPI Integration**:
-  - Calculates net balances per person.
-  - Repeatedly matches largest debtor with largest creditor to resolve all debts in at most $n - 1$ payments.
-  - Integrates with Indian UPI apps (Google Pay, PhonePe, Paytm, BHIM) via direct deep-link intent `upi://pay?pa=...&am=...&cu=INR`.
-- **RFC 4180 CSV Data Export**: Exports complete expense records with dates, categories, payers, amounts in INR, and split breakdowns directly to the system share sheet.
-- **Bilingual Internationalization (i18n)**: Instant in-app language switcher for **English** and **Hindi (हिन्दी)**.
+### What Works Today (Local-Only / Zero Setup)
 
----
+Everything below works offline out of the box using the local Drift SQLite database and `SharedPreferences`:
 
-### Advanced Intelligent & Connected Features
+- **Exact Integer Paise Currency & Indian Formatting**: Stored as `int` paise (`1 INR = 100 paise`) with no floating-point money math; multi-currency expenses convert using built-in offline reference rates with manual rate override per expense.
+- **Dynamic 100% Budget Rebalancer**: Interactive category sliders across *Stay*, *Food*, *Transport*, *Activities*, *Shopping*, and *Buffer* that always rebalance cleanly to 100%, plus an offline destination-aware heuristic budget suggester.
+- **Expense Logging & 4 Split Modes**: *Equal*, *Percentage*, *Shares*, and *Exact* splits with deterministic remainder handling, itemized receipt line-item splits, recurring expense rules, tags, comments, and local receipt photo attachments.
+- **Settle-Up Engine & UPI Deep Links**: Greedy debt simplification (`SettleCalculator`) minimizing settlement transfers, with `upi://pay?...` deep links to installed Indian UPI apps on mobile.
+- **Dashboard & Local Analytics**: Live budget totals, *"Cooked meter"* status, planned vs. actual category bars, daily spending chart, and `fl_chart` category pie chart.
+- **On-Device ML Categorizer & Receipt OCR**:
+  - Naive Bayes description classifier (`SmartCategorizer`) runs 100% in pure Dart.
+  - Default **On-Device OCR** uses Google ML Kit (`google_mlkit_text_recognition` for Latin & Devanagari on Android/iOS) paired with the pure Dart `ReceiptParser`. *(Not available on Web/Desktop platforms.)*
+- **Places, Maps & Itinerary**: Interactive `flutter_map` stops, day-wise itinerary planner, tile cache, and pin dropping.
+- **Guest Mode & Profile Migration**: Use the full app as a guest without signing in; `ProfileMigrationService` preserves local trips and links travelers when you later sign into an account.
+- **Same-Wi-Fi / Hotspot Peer Sync**: Share or join a trip directly on the same local network via `LocalShareServer` (`dart:io` HTTP server on `0.0.0.0`), QR code (`qr_flutter` / `mobile_scanner`), or clickable URL — secured per session with a random 24-char URL secret path, a 2 MB request body cap, and 30-minute inactivity auto-stop.
+- **Backups, Export, Reminders & Localization**: RFC 4180 CSV export, `.yeetrip` / `.json` trip backup & restore, scheduled local notifications, Android home-screen widget, Light/Dark Material 3 themes, in-app **English / हिन्दी (Hindi)** switcher, and an in-app Privacy Policy viewer ([`PRIVACY.md`](PRIVACY.md)).
 
-#### 1. 🧾 On-Device Receipt OCR & Bill Scanner
-- Pure Dart receipt parsing engine (`ReceiptParser`) with zero external binary or cloud dependencies.
-- Extracts total amounts in INR/paise, dates, merchant names, and itemized sub-totals from Indian receipts (e.g., GST food bills, fuel bunk slips, grocery supermarket invoices).
-- Interactive bill scanner sheet with auto-detection, pre-loaded realistic Indian travel receipts (Goa Seafood, Highway Petrol, D-Mart, Uber), and one-tap form auto-fill.
+### Optional External APIs (Work Without Firebase)
 
-#### 2. 🧠 Smart ML Categorization & Spending Velocity Predictor
-- **Smart Categorizer**: Pure Dart Naive Bayes keyword classifier trained on 200+ Indian travel, dining, transit, accommodation, and retail terms. Provides real-time category suggestions as you type expense descriptions.
-- **Spending Velocity Predictor**: Analyzes elapsed trip days, current spend, and daily burn rate against planned budget pace:
-  - Classifies budget risk into 4 tiers: `safe`, `moderate`, `high`, `critical`.
-  - Computes projected trip-end surplus or deficit in ₹ paise.
-  - Generates early `CategoryDepletionWarning` alerts when specific categories are on pace to exhaust before the trip ends.
-  - Interactive "Spending Pace & Forecast" card embedded in the trip dashboard.
+- **Geoapify Maps, Geocoding & Routing (`env.json`)**:
+  - With a `GEOAPIFY_API_KEY` (via `--dart-define-from-file=env.json` or entered in-app on the Places screen), YeeTrip uses Geoapify HD map tiles, autocomplete search, reverse geocoding, and road routing.
+  - **Without a key**, the app falls back gracefully to OpenStreetMap / Carto / ArcGIS tiles and Komoot Photon + OSM Nominatim + OSRM public endpoints, showing a non-blocking banner prompting you to add a key if desired.
 
-#### 3. ☁️ Offline-First Cloud Sync & Conflict Resolution
-- Fully functional offline with seamless background cloud sync when online.
-- **Deterministic Conflict Resolution**: Last-Write-Wins (LWW) with Lamport timestamps, automatic split sum reconciliation, and soft-delete tombstones.
-- **Trip Rooms & Invite Codes**: Share 6-character room codes (e.g. `GOA-782`, `MUM-104`) to join trips across devices.
-- **Offline Operations Queue**: Queues local changes during network drops and replays them upon reconnection.
+### Features Requiring Firebase Setup (Not Configured in Git)
 
-#### 4. 👤 User Accounts, Cloud Auth & Profile Migration
-- Support for **Google Sign-In**, **Email/Password**, and **Indian Phone OTP** (+91 verification).
-- Seamless **Guest Mode**: Use the entire app without ever logging in or signing up.
-- **Zero-Loss Local Trip Migration**: When signing in later, existing local guest trips, travelers, and expenses are automatically migrated and associated with the user profile, auto-linking default UPI VPAs without altering IDs or split amounts.
+This repository does **not** commit `lib/firebase_options.dart`, `android/app/google-services.json`, or `ios/Runner/GoogleService-Info.plist`, and `lib/main.dart` catches unconfigured Firebase startup gracefully so offline mode continues to work. Until you configure your own Firebase project:
+
+- **Firebase Authentication** (`Email/Password` sign-in/signup/reset, `+91 Phone OTP`, and `Google Sign-In` via Firebase credentials): throws a setup-required message at runtime when Firebase is not initialized. Guest mode works without Firebase.
+- **Firebase Realtime Database Cloud Sync**: Defaults to `https://yeetrip-sync-default-rtdb.firebaseio.com` (overridable via `--dart-define=CLOUD_SYNC_URL=...` or inside the Cloud Sync sheet) and attaches Firebase Auth ID tokens to `yeetrip_rooms/<room>` REST requests. Requires Firebase Auth + RTDB security rules deployed in Firebase Console; otherwise sync stays on local persistent cache + optional Same-Wi-Fi P2P sync.
+- **Gemini Vision AI (Receipt Scanning & AI Budget Suggester)**: Uses Firebase AI Logic (`firebase_ai`, Gemini Developer API, default `gemini-3.5-flash-lite`) protected by `firebase_app_check`. Without Firebase initialized, receipt scanning stays on **On-Device OCR** and budget suggestions fall back to the **offline heuristic engine**.
+
+### Experimental ("Labs") & Debug-Only Features
+
+- **Settings → Labs (Off by default)**:
+  - **Spending Streaks** card on Dashboard
+  - **Spending Velocity & Pace Forecast** card on Dashboard
+  - **Trip Photo Gallery** shortcut on Dashboard
+  - **Payment Notification Listener** (Android-only `NotificationListenerService` parsing local UPI/bank notifications into quick-log expense banners; disabled by default and requires explicit Android Notification Access)
+- **Debug Builds Only (`kDebugMode`)**:
+  - Sample test receipts inside the receipt scanner sheet
+  - *"Explore with demo trip"* (`DemoDataSeeder`) button on the empty Trips screen
 
 ---
 
-## 🏗️ Architecture & Clean Design
+## Screenshots (Placeholders)
 
-YeeTrip is architected using clean architecture with strict domain separation:
+> Add screenshots under `docs/screenshots/` before publishing to Play Store or tagging a release.
 
-```
-┌────────────────────────────────────────────────────────┐
-│             Presentation Layer (Flutter)               │
-│  Material 3 Screens, Riverpod Providers, GoRouter     │
-└───────────────────────────┬────────────────────────────┘
-                            │
-┌───────────────────────────▼────────────────────────────┐
-│              Domain Layer (Pure Dart)                  │
-│  Money Utils, SplitCalculator, BudgetRebalancer,       │
-│  SettleCalculator, ML Predictor, ConflictResolver      │
-│  (Zero Flutter / Platform Dependencies)                │
-└───────────────────────────┬────────────────────────────┘
-                            │
-┌───────────────────────────▼────────────────────────────┐
-│               Data & Storage Layer                     │
-│  TripRepository & ExpenseRepository Interfaces         │
-│  Drift SQLite Local Database, Offline Sync Queue       │
-└────────────────────────────────────────────────────────┘
-```
+| Screen | Placeholder Path | What to Capture |
+| :--- | :--- | :--- |
+| Trips & Budget Overview | `docs/screenshots/01_trips_dashboard.png` | Trip list & Dashboard with Cooked meter and charts |
+| Add Expense & 4-Way Split | `docs/screenshots/02_expense_split.png` | Expense entry with category suggestion & split modes |
+| Places & Route Map | `docs/screenshots/03_places_map.png` | Stop pins, day filter, and route polyline |
+| Settle-Up & UPI | `docs/screenshots/04_settle_upi.png` | Simplified transfers with UPI pay actions |
+| Wi-Fi & Cloud Sync | `docs/screenshots/05_sync_qr.png` | QR / link sharing sheet |
 
-### Non-Negotiable Core Principles
-1. **Integer Paise Everywhere**: Every monetary value in the database, repositories, and domain calculators is an `int` representing paise (`1 INR = 100 paise`). Conversion to rupees happens only for UI display.
-2. **Exact Splits Guarantee**: The sum of shares across all split participants always equals the total expense amount in paise.
-3. **Offline Primary Source of Truth**: The local Drift SQLite database is always the primary source of truth. The app never hangs waiting for network calls.
-4. **Pure Dart Testability**: All core algorithms have zero Flutter imports and can be executed instantaneously via standard Dart test runners.
+<!-- Uncomment once screenshot files are added:
+![Trips Dashboard](docs/screenshots/01_trips_dashboard.png)
+![Expense Split](docs/screenshots/02_expense_split.png)
+![Places Map](docs/screenshots/03_places_map.png)
+![Settle Up](docs/screenshots/04_settle_upi.png)
+![Sync QR](docs/screenshots/05_sync_qr.png)
+-->
 
 ---
 
-## 📂 Project Structure
+## Setup
 
-```
-lib/
-├── main.dart                      # App entrypoint (initializes binding & ProviderScope)
-├── app.dart                       # Root MaterialApp.router with themes and l10n
-├── core/
-│   ├── constants/
-│   │   └── categories.dart        # 6 core trip categories & default allocations
-│   ├── money.dart                 # Pure Dart paise/rupee conversion & Indian formatting
-│   ├── receipt_parser.dart        # OCR bill parser & Indian receipt extractor
-│   ├── receipt_scanner_service.dart # Simulated receipt OCR scanner service
-│   ├── router.dart                # go_router declarative routes
-│   ├── theme.dart                 # Material 3 light & dark themes (teal/amber palette)
-│   ├── auth/                      # User authentication, models, and profile migration
-│   ├── ml/                        # Smart Naive Bayes categorizer & velocity predictor
-│   └── sync/                      # Offline sync engine, LWW conflict resolver, sync queue
-├── data/
-│   ├── local/
-│   │   ├── tables.dart            # Drift table schemas with cascade deletes & indices
-│   │   ├── app_database.dart      # Drift database definition, DAOs, and migrations
-│   │   └── connection/            # Platform-agnostic connection (Native SQLite & WASM)
-│   ├── providers.dart             # Riverpod providers for DB, repositories, & streams
-│   └── repositories/
-│       ├── trip_repository.dart    # Abstract interface + DriftTripRepository
-│       └── expense_repository.dart # Abstract interface + DriftExpenseRepository
-├── features/
-│   ├── auth/                      # Auth modal, login tabs, edit profile dialog
-│   ├── trips/                     # Home screen (trip list), Trip setup, validations
-│   ├── budget/                    # 6-slider 100% budget screen & rebalance logic
-│   ├── expenses/                  # Add/edit expense, 4 split modes, OCR bill scanner
-│   ├── dashboard/                 # Metrics, Cooked meter, velocity card, charts
-│   ├── settle/                    # Balance list, greedy settlement engine, UPI intents
-│   ├── sync/                      # Join trip dialog, cloud sync bottom sheet
-│   └── settings/                  # CSV export, language switch, profile card, about
-└── l10n/                          # Localization files (app_en.arb, app_hi.arb)
-```
+### Prerequisites
 
----
+- Flutter SDK (`3.47+` stable) and Dart SDK (`^3.13.7`)
+- Android Studio / Android SDK (`minSdk >= 24`) for Android builds
+- Optional: Java JDK (`keytool`) for release keystore creation, Firebase CLI + FlutterFire CLI for Firebase features
 
-## 🧪 Testing Suite & Quality Assurance
+Install dependencies and generate Drift / localization code if needed:
 
-YeeTrip has **187 passing automated tests** with 100% verification across all layers:
-
-| Test Area | Scope & Assertions | Tests Passed |
-| :--- | :--- | :---: |
-| **Money & Indian Currency** | Integer paise conversion, decimal formatting, Indian commas (`₹1,25,000`) | 12 / 12 |
-| **Budget Rebalancing** | Property-based testing with 1,000 randomized adjustments (always sums to 100%) | 4 / 4 |
-| **Expense Splits** | Equal, Percentage, Shares, Exact modes (1,000 randomized property tests each) | 16 / 16 |
-| **Greedy Settle Engine** | Net balance proofs, step minimization ($n-1$ max), 0 paise residue | 10 / 10 |
-| **Receipt OCR & Parser** | Indian merchant detection, total amount extraction, GST & dates | 12 / 12 |
-| **ML & Velocity Predictor** | Indian keyword classification, burn rate, risk tiers, depletion alerts | 15 / 15 |
-| **Cloud Sync & Conflict** | LWW Lamport timestamps, tombstone deletions, offline queue recovery | 15 / 15 |
-| **Auth & Profile Migration** | Multi-method sign-in, zero-loss guest trip migration, UPI auto-linking | 14 / 14 |
-| **Database & Repositories** | Drift SQLite in-memory operations, cascade deletes, foreign keys | 25 / 25 |
-| **Widget UI Integrations** | Setup, expense forms, cooked meter, UPI launcher, language switch | 40 / 40 |
-| **Responsive Form Factors** | Phone (360×640, 375×667, 390×844, 412×915), Tablet (800×600), Desktop (1280×800) | 24 / 24 |
-| **Total Test Suite** | **All tests passing, 0 failures, 0 regressions** | **187 / 187** |
-
-### Running the Test Suite
 ```bash
+flutter pub get
+```
+
+---
+
+### 1. Geoapify & Build-Time Environment (`env.json`)
+
+Copy [`env.example.json`](env.example.json) to `env.json` (already listed in [`.gitignore`](.gitignore)) and add your Geoapify API key:
+
+```bash
+cp env.example.json env.json
+```
+
+```json
+{
+  "GEOAPIFY_API_KEY": "YOUR_GEOAPIFY_API_KEY"
+}
+```
+
+Optional build-time overrides you can also add to `env.json` or pass with `--dart-define`:
+
+- `GEMINI_MODEL`: overrides the default `gemini-3.5-flash-lite` model used by `GeminiReceiptScannerService`.
+- `CLOUD_SYNC_URL`: overrides the default Firebase RTDB base URL (`https://yeetrip-sync-default-rtdb.firebaseio.com`).
+
+Run the app with your env file:
+
+```bash
+flutter run --dart-define-from-file=env.json
+```
+
+> Without `env.json`, Geoapify defaults to an empty string (`""`), Places maps/search fall back to OpenStreetMap / Photon / Nominatim / OSRM, and you can still enter a Geoapify key later inside the app.
+
+---
+
+### 2. Firebase Setup (`flutterfire configure`)
+
+Skip this step if you only want local offline use + Same-Wi-Fi P2P sync. To enable **Firebase Auth**, **Firebase Realtime Database cloud sync**, and **Gemini Vision AI**:
+
+1. Install the Firebase and FlutterFire CLIs and run configuration from the repo root:
+   ```bash
+   firebase login
+   dart pub global activate flutterfire_cli
+   flutterfire configure
+   ```
+   This generates `lib/firebase_options.dart`, `android/app/google-services.json`, and `ios/Runner/GoogleService-Info.plist`. Also apply the Google Services Gradle plugin if required by your generated Android setup and pass `DefaultFirebaseOptions.currentPlatform` to `Firebase.initializeApp(...)` in [`lib/main.dart`](lib/main.dart).
+2. In **Firebase Console**:
+   - **Authentication**: Enable **Email/Password**, **Phone** (for `+91` OTP; add your Android SHA-1/SHA-256 fingerprints), and **Google** (add SHA-1/SHA-256 and Web client configuration).
+   - **Realtime Database**: Create an RTDB instance matching `CLOUD_SYNC_URL` and deploy security rules restricting `yeetrip_rooms/$roomCode` read/write access to authenticated trip members (`members/$uid == true`).
+   - **Firebase AI Logic (Gemini Developer API)**: Enable Firebase AI Logic in your project.
+   - **App Check**: Register your Android app with **Play Integrity** (release) and add debug tokens from Logcat when running debug builds (`AndroidDebugProvider`).
+
+---
+
+### 3. Android Release Signing (`android/key.properties`)
+
+[`android/app/build.gradle.kts`](android/app/build.gradle.kts) reads release signing credentials from `android/key.properties` and enables `isMinifyEnabled = true` and `isShrinkResources = true` (using [`android/app/proguard-rules.pro`](android/app/proguard-rules.pro)). If `android/key.properties` does not exist, release builds fall back to **debug signing** so local test builds do not fail. Both `key.properties` and `*.jks` / `*.keystore` are gitignored.
+
+Create a release keystore on Windows (example using PowerShell / `keytool`):
+
+```powershell
+keytool -genkeypair -v -keystore android\app\yeetrip-release.jks -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 10000 -alias yeetrip
+```
+
+Create `android/key.properties` (never commit this file):
+
+```properties
+storePassword=YOUR_STORE_PASSWORD
+keyPassword=YOUR_KEY_PASSWORD
+keyAlias=yeetrip
+storeFile=yeetrip-release.jks
+```
+
+Build a signed Android App Bundle (`.aab`) for Google Play or a release `.apk`:
+
+```bash
+flutter build appbundle --release --dart-define-from-file=env.json
+flutter build apk --release --dart-define-from-file=env.json
+```
+
+---
+
+## Code Quality, Tests & CI
+
+- **Strict Static Analysis**: [`analysis_options.yaml`](analysis_options.yaml) enables `strict-casts`, `strict-inference`, `strict-raw-types`, `prefer_const_constructors`, `avoid_dynamic_calls`, `unawaited_futures`, and `prefer_final_locals`.
+- **Tests**: The [`test/`](test) directory contains 54 `*_test.dart` files covering pure-Dart money/split/rebalance/settle/ML logic, conflict resolution, `LocalShareServer` security, `AuthService`, Drift database & migrations, widget tests, and responsive layouts.
+- **CI**: [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs `flutter pub get`, `flutter analyze`, and `flutter test` on every push and pull request.
+
+Run locally:
+
+```bash
+flutter analyze
 flutter test
 ```
 
-### Static Analysis
-```bash
-flutter analyze
-# Result: No issues found! (0 warnings, 0 errors)
+*(Note: Web builds under `web/` include `sqlite3.wasm` and `drift_worker.js` for Drift WebAssembly storage, while ML Kit OCR, the `dart:io` Wi-Fi share server, contacts import, Android home widgets, and the Android payment notification listener are native/mobile-specific.)*
+
+---
+
+## Project Structure
+
+```text
+lib/
+├── main.dart                     # App startup, optional Firebase & App Check init
+├── app.dart                      # MaterialApp.router, light/dark themes, EN/HI l10n
+├── core/
+│   ├── auth/                     # FirebaseAuthBackend, AuthService, guest migration
+│   ├── constants/                # Categories, budget templates, offline currency rates
+│   ├── ml/                       # Naive Bayes categorizer, heuristic/AI budget, velocity, streaks
+│   ├── notifications/            # Local reminder scheduling & rule engine
+│   ├── services/                 # Deep links, home widget, payment listener, image store
+│   ├── sync/                     # ConflictResolver, LocalShareServer, REST RTDB sync, engine
+│   └── ...                       # Money paise math, ReceiptParser, ML Kit & Gemini scanners, Labs
+├── data/
+│   ├── local/                    # Drift SQLite tables, database, native & WASM connections
+│   └── repositories/             # Trip, Expense, Itinerary, Places, Gallery, Comments, Recurring
+├── features/
+│   ├── auth/                     # Auth modal & profile edit dialog
+│   ├── budget/                   # 6-category 100% rebalancer UI
+│   ├── dashboard/                # Cooked meter, metrics, fl_chart analytics, Labs cards
+│   ├── expenses/                 # Expense form, 4 split modes, receipt scanner sheet
+│   ├── gallery/                  # Trip photo gallery (Labs)
+│   ├── itinerary/                # Day-by-day schedule view
+│   ├── places/                   # flutter_map canvas, search/routing, Geoapify key banner
+│   ├── settings/                 # Labs toggle, CSV/JSON export, backups, privacy dialog, account
+│   ├── settle/                   # Settlement balances & UPI launcher
+│   ├── splash/                   # Animated splash screen
+│   ├── sync/                     # Cloud & Same-Wi-Fi share sheet, QR scanner, join dialog
+│   └── trips/                    # Trip list, setup/edit, contact picker, debug demo seeder
+└── l10n/                         # app_en.arb & app_hi.arb + generated localizations
 ```
 
 ---
 
-## 📱 How to Run & Test on Android
+## Roadmap
 
-### Prerequisites
-- Flutter SDK 3.47+ installed and on `PATH`
-- Android SDK Platform 34+ and Android Platform Tools (`adb`)
-- Android device or emulator
+- Complete production Firebase project provisioning (`flutterfire configure`, deployed RTDB member rules, App Check Play Integrity enforcement, and verified Auth flows).
+- Capture real app screenshots and store graphics for Play Store submission.
+- Add live opt-in FX rate fetching with cached fallback for international trips.
+- Promote **Spending Velocity**, **Spending Streaks**, and **Photo Gallery** out of **Labs** after field testing.
+- Validate end-to-end iOS build, signing, and App Store packaging.
 
-### 1. Enable Developer Options & USB Debugging on your Android Phone
-1. Go to **Settings** > **About phone** > tap **Build number** 7 times to enable Developer options.
-2. Go to **Settings** > **Developer options** > enable **USB debugging**.
-3. Connect your phone via USB cable and tap **Allow USB debugging** when prompted.
+---
 
-### 2. Verify Device Connection
-```powershell
-& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" devices
-```
-Your device (e.g. `SM-S721B`) will be listed as `device`.
+## Privacy
 
-### 3. Run the App
-```bash
-flutter run
-```
-> **Note on Initial Build**: The first build may take a few minutes as Gradle downloads the Gradle wrapper and required Android dependencies. Subsequent builds use the Gradle build cache and launch in just a few seconds.
-
-### 4. Alternative: Run in Chrome Browser
-YeeTrip also fully supports WebAssembly SQLite (`sqlite3.wasm`):
-```bash
-flutter run -d chrome
-```
+See [`PRIVACY.md`](PRIVACY.md) for details on Contacts, Camera, Notifications, the opt-in Labs Payment Notification Listener, On-Device vs. Gemini Vision receipt scanning, Firebase Authentication/RTDB sync, and Same-Wi-Fi sync.
