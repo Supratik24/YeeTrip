@@ -382,7 +382,7 @@ class _TripSetupScreenState extends ConsumerState<TripSetupScreen> {
                           ),
                         ),
                         TextButton(
-                          onPressed: () => showModalBottomSheet(
+                          onPressed: () => showModalBottomSheet<void>(
                             context: context,
                             isScrollControlled: true,
                             backgroundColor: Colors.transparent,
