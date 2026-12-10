@@ -92,7 +92,7 @@ class _ItineraryScreenState extends ConsumerState<ItineraryScreen> {
     TripWithDetails trip, {
     ItineraryItemModel? existing,
   }) {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
