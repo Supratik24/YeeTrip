@@ -1,15 +1,19 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Holds Geoapify API configuration with `--dart-define=GEOAPIFY_API_KEY=...`
-/// support and optional runtime override persisted in [SharedPreferences].
+import '../../../core/app_logger.dart';
+
+/// Holds Geoapify API configuration via `--dart-define-from-file=env.json`
+/// (`--dart-define=GEOAPIFY_API_KEY=...`) and optional runtime override persisted
+/// in [SharedPreferences].
 class MapApiConfig {
   MapApiConfig._();
 
-  /// Override at build time with `--dart-define=GEOAPIFY_API_KEY=<key>`.
+  /// Override at build/run time with `--dart-define-from-file=env.json`
+  /// or `--dart-define=GEOAPIFY_API_KEY=<key>`.
   static const String envGeoapifyApiKey = String.fromEnvironment(
     'GEOAPIFY_API_KEY',
-    defaultValue: '7b1ab7de70e54c12ac0c3961e08194cf',
+    defaultValue: '',
   );
 
   static String? _runtimeOverride;
@@ -51,7 +55,9 @@ class MapApiKeyNotifier extends Notifier<String?> {
         MapApiConfig.setRuntimeOverride(saved);
         state = saved;
       }
-    } catch (_) {}
+    } catch (e, st) {
+      AppLogger.logError('Failed to load Geoapify API key override', e, st);
+    }
   }
 
   Future<void> setKey(String? key) async {
@@ -65,7 +71,9 @@ class MapApiKeyNotifier extends Notifier<String?> {
       } else {
         await prefs.setString(prefsKey, normalized);
       }
-    } catch (_) {}
+    } catch (e, st) {
+      AppLogger.logError('Failed to save Geoapify API key override', e, st);
+    }
   }
 }
 
