@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/labs_provider.dart';
 import '../../../../core/notifications/notification_providers.dart';
 import '../../../../core/notifications/notifications_sheet.dart';
 import '../../../../core/services/home_widget_service.dart';
@@ -35,6 +36,7 @@ class DashboardScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final expensesAsync = ref.watch(tripExpensesProvider(trip.id));
     final tripNotifications = ref.watch(tripNotificationsProvider(trip));
+    final labsEnabled = ref.watch(labsEnabledProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -64,7 +66,7 @@ class DashboardScreen extends ConsumerWidget {
             key: const Key('dashboard_cloud_sync_btn'),
             icon: const Icon(Icons.cloud_sync_outlined),
             tooltip: 'Cloud Sync & Share',
-            onPressed: () => showModalBottomSheet(
+            onPressed: () => showModalBottomSheet<void>(
               context: context,
               isScrollControlled: true,
               backgroundColor: Colors.transparent,
@@ -122,6 +124,7 @@ class DashboardScreen extends ConsumerWidget {
                 _DashboardGalleryShareRow(
                   trip: effectiveTrip,
                   expenses: expenses,
+                  showGallery: labsEnabled,
                 ),
                 const SizedBox(height: 12),
 
@@ -137,19 +140,21 @@ class DashboardScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 16),
 
-                // 2b. Spending Streak & Gamification
-                SpendingStreakCard(
-                  trip: effectiveTrip,
-                  expenses: expenses,
-                ),
-                const SizedBox(height: 16),
+                if (labsEnabled) ...[
+                  // 2b. Spending Streak & Gamification (Labs)
+                  SpendingStreakCard(
+                    trip: effectiveTrip,
+                    expenses: expenses,
+                  ),
+                  const SizedBox(height: 16),
 
-                // 3. Spending Velocity & Forecast
-                SpendingVelocityCard(
-                  trip: effectiveTrip,
-                  expenses: expenses,
-                ),
-                const SizedBox(height: 16),
+                  // 3. Spending Velocity & Forecast (Labs)
+                  SpendingVelocityCard(
+                    trip: effectiveTrip,
+                    expenses: expenses,
+                  ),
+                  const SizedBox(height: 16),
+                ],
 
                 // 3b. Daily Spending Chart
                 DailySpendingChart(
@@ -312,10 +317,12 @@ class _DashboardItineraryCard extends StatelessWidget {
 class _DashboardGalleryShareRow extends StatelessWidget {
   final TripWithDetails trip;
   final List<ExpenseWithSplits> expenses;
+  final bool showGallery;
 
   const _DashboardGalleryShareRow({
     required this.trip,
     required this.expenses,
+    required this.showGallery,
   });
 
   @override
@@ -330,62 +337,64 @@ class _DashboardGalleryShareRow extends StatelessWidget {
 
     return Row(
       children: [
-        Expanded(
-          child: Card(
-            key: const Key('dashboard_gallery_card'),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: () => context.push('/trips/${trip.id}/gallery'),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 12,
-                ),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 16,
-                      backgroundColor: theme.colorScheme.secondaryContainer,
-                      child: Icon(
-                        Icons.photo_library_outlined,
-                        size: 18,
-                        color: theme.colorScheme.onSecondaryContainer,
+        if (showGallery) ...[
+          Expanded(
+            child: Card(
+              key: const Key('dashboard_gallery_card'),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => context.push('/trips/${trip.id}/gallery'),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 16,
+                        backgroundColor: theme.colorScheme.secondaryContainer,
+                        child: Icon(
+                          Icons.photo_library_outlined,
+                          size: 18,
+                          color: theme.colorScheme.onSecondaryContainer,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'Photo Gallery',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelLarge?.copyWith(
-                              fontWeight: FontWeight.bold,
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Photo Gallery',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
-                          ),
-                          Text(
-                            totalPhotos == 0
-                                ? 'Add memories'
-                                : '$totalPhotos photo${totalPhotos == 1 ? "" : "s"}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
+                            Text(
+                              totalPhotos == 0
+                                  ? 'Add memories'
+                                  : '$totalPhotos photo${totalPhotos == 1 ? "" : "s"}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-        const SizedBox(width: 10),
+          const SizedBox(width: 10),
+        ],
         Expanded(
           child: Card(
             key: const Key('dashboard_share_card_btn'),
