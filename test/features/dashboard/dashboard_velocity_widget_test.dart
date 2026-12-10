@@ -1,11 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yeetrip/core/labs_provider.dart';
 import 'package:yeetrip/data/providers.dart';
 import 'package:yeetrip/features/dashboard/presentation/screens/dashboard_screen.dart';
 import 'package:yeetrip/features/expenses/domain/expense_model.dart';
 import 'package:yeetrip/features/expenses/presentation/screens/add_edit_expense_screen.dart';
 import 'package:yeetrip/features/trips/domain/trip_model.dart';
+
+class _EnabledLabsNotifier extends LabsEnabledNotifier {
+  @override
+  bool build() => true;
+}
 
 void main() {
   group('SpendingVelocityCard & Smart Categorizer UI Tests', () {
@@ -59,6 +65,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            labsEnabledProvider.overrideWith(_EnabledLabsNotifier.new),
             tripExpensesProvider('trip-1').overrideWith(
               (ref) => Stream.value(expenses),
             ),
@@ -130,6 +137,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            labsEnabledProvider.overrideWith(_EnabledLabsNotifier.new),
             tripExpensesProvider('trip-1').overrideWith(
               (ref) => Stream.value(expenses),
             ),
@@ -147,6 +155,52 @@ void main() {
       // Verify Category Depletion banner is visible
       expect(find.textContaining('Food: At'), findsOneWidget);
       expect(find.textContaining('budget will exhaust in'), findsOneWidget);
+    });
+
+    testWidgets('DashboardScreen hides Labs features (streaks, velocity, gallery) by default',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final trip = TripWithDetails(
+        id: 'trip-1',
+        name: 'Goa Weekend 🌴',
+        totalBudgetPaise: 6000000,
+        days: 4,
+        currency: 'INR',
+        createdAt: DateTime.now(),
+        travelers: const [
+          Traveler(id: 't-1', tripId: 'trip-1', name: 'Aarav'),
+        ],
+        categoryAllocations: const {'Stay': 50, 'Food': 50},
+        totalSpentPaise: 0,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            tripExpensesProvider('trip-1').overrideWith(
+              (ref) => Stream.value(const <ExpenseWithSplits>[]),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: DashboardScreen(trip: trip),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('dashboard_share_card_btn')), findsOneWidget);
+      expect(find.byKey(const Key('dashboard_gallery_card')), findsNothing);
+      expect(find.byKey(const Key('spending_streak_card')), findsNothing);
+      expect(find.text('Spending Velocity'), findsNothing);
     });
 
     testWidgets('AddEditExpenseScreen displays smart category suggestion chip as user types',
