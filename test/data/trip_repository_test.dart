@@ -90,7 +90,7 @@ void main() async {
       final stream = tripRepo.watchTripById(tripId);
       final queue = <TripWithDetails?>[];
       final sub = stream.listen((t) => queue.add(t));
-      await Future.delayed(const Duration(milliseconds: 100));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
 
       await tripRepo.updateCategoryAllocations(tripId, {
         'Stay': 40,
@@ -100,7 +100,7 @@ void main() async {
         'Shopping': 5,
         'Buffer': 5,
       });
-      await Future.delayed(const Duration(milliseconds: 100));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
       await sub.cancel();
 
       expect(queue.last?.categoryAllocations['Stay'], 40);
