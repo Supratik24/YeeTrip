@@ -6,8 +6,10 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../core/constants/categories.dart';
+import '../../../../core/labs_provider.dart';
 import '../../../../core/money.dart';
 import '../../../../core/services/payment_listener_provider.dart';
+import '../../../../core/services/payment_notification_parser.dart';
 import '../../../../core/sync/sync_models.dart';
 import '../../../../core/sync/sync_providers.dart';
 import '../../../../core/widgets/responsive_center.dart';
@@ -112,7 +114,10 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
   @override
   Widget build(BuildContext context) {
     final expensesAsync = ref.watch(tripExpensesProvider(widget.trip.id));
-    final detectedPayments = ref.watch(detectedPaymentsProvider);
+    final labsEnabled = ref.watch(labsEnabledProvider);
+    final detectedPayments = labsEnabled
+        ? ref.watch(detectedPaymentsProvider)
+        : const <DetectedPaymentEvent>[];
     final syncRoom = ref.watch(tripSyncRoomProvider(widget.trip.id)).value;
     final cloudConfig = ref.watch(cloudBackendConfigProvider);
     final wifiServer = ref.watch(localShareServerProvider);
@@ -353,7 +358,7 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
                     wifiServer.activeTripId == widget.trip.id,
               ),
 
-            if (detectedPayments.isNotEmpty)
+            if (labsEnabled && detectedPayments.isNotEmpty)
               Container(
                 key: const Key('detected_payment_banner'),
                 margin: const EdgeInsets.fromLTRB(16, 10, 16, 2),
@@ -924,7 +929,7 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
     return Material(
       color: bgColor,
       child: InkWell(
-        onTap: () => showModalBottomSheet(
+        onTap: () => showModalBottomSheet<void>(
           context: context,
           isScrollControlled: true,
           backgroundColor: Colors.transparent,
@@ -954,7 +959,7 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
   }
 
   void _showCategoryFilterSheet() {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (ctx) => SafeArea(
@@ -990,7 +995,7 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
   }
 
   void _showPayerFilterSheet(Map<String, String> travelersMap) {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (ctx) => SafeArea(
@@ -1026,7 +1031,7 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
   }
 
   void _showTagFilterSheet(List<String> availableTags) {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (ctx) => SafeArea(
