@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/app_logger.dart';
 import '../../../data/providers.dart';
 import '../../../data/repositories/expense_repository.dart';
 import '../../../data/repositories/itinerary_repository.dart';
@@ -138,7 +139,9 @@ class LocalVaultBackupStorage implements CloudBackupStorage {
       for (final old in existing.skip(5)) {
         try {
           await old.delete();
-        } catch (_) {}
+        } catch (e, st) {
+          AppLogger.logError('Failed to prune old backup snapshot', e, st);
+        }
       }
     }
     return filePath;
@@ -204,9 +207,9 @@ class ScheduledBackupService {
     final expenses = await expenseRepo.getExpenses(trip.id);
     final itinerary = await itineraryRepo.getItinerary(trip.id);
     final photos =
-        photoRepo != null ? await photoRepo.getPhotos(trip.id) : const [];
+        photoRepo != null ? await photoRepo.getPhotos(trip.id) : null;
     final places =
-        placeRepo != null ? await placeRepo.getPlaces(trip.id) : const [];
+        placeRepo != null ? await placeRepo.getPlaces(trip.id) : null;
 
     final jsonStr = TripBackupService.exportTripToJson(
       trip: trip,
@@ -216,10 +219,10 @@ class ScheduledBackupService {
 
     // Enrich with places/photos summary metadata safely while keeping schema v1
     final decoded = jsonDecode(jsonStr) as Map<String, dynamic>;
-    if (photos.isNotEmpty) {
+    if (photos != null && photos.isNotEmpty) {
       decoded['photosCount'] = photos.length;
     }
-    if (places.isNotEmpty) {
+    if (places != null && places.isNotEmpty) {
       decoded['placesCount'] = places.length;
     }
     final payload = const JsonEncoder.withIndent('  ').convert(decoded);
@@ -286,14 +289,18 @@ class ScheduledBackupNotifier extends Notifier<ScheduledBackupPreferences> {
           await ref.read(scheduledBackupServiceProvider).loadPreferences();
       if (!ref.mounted) return;
       state = prefs;
-    } catch (_) {}
+    } catch (e, st) {
+      AppLogger.logError('Failed to load scheduled backup preferences', e, st);
+    }
   }
 
   Future<void> updatePreferences(ScheduledBackupPreferences next) async {
     state = next;
     try {
       await ref.read(scheduledBackupServiceProvider).savePreferences(next);
-    } catch (_) {}
+    } catch (e, st) {
+      AppLogger.logError('Failed to save scheduled backup preferences', e, st);
+    }
   }
 
   Future<void> backupTripNow(TripWithDetails trip) async {
