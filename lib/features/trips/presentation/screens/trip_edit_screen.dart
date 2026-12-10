@@ -239,7 +239,7 @@ class _TripEditScreenState extends ConsumerState<TripEditScreen> {
       final canDelete = await tripRepo.canDeleteTraveler(traveler.id!);
 
       if (!canDelete && mounted) {
-        await showDialog(
+        await showDialog<void>(
           context: context,
           builder: (ctx) => AlertDialog(
             title: const Text('Cannot remove traveler'),
