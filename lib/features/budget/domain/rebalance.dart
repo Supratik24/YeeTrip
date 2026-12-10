@@ -87,7 +87,7 @@ class BudgetRebalancer {
       // Check sum and apply rounding difference
       final currentScaledSum =
           newAllocations.values.fold<int>(0, (sum, v) => sum + v);
-      var diff = remainder - currentScaledSum;
+      final diff = remainder - currentScaledSum;
 
       if (diff != 0) {
         // Sort others by their current allocation descending to find the largest
