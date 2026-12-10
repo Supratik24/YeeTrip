@@ -102,7 +102,7 @@ class _AiBudgetSuggesterSheetState
         travelerCount: widget.initialTravelerCount,
         currencyCode: widget.currencyCode,
         style: _style,
-        preferAi: _useGeminiWhenAvailable && service.hasApiKey,
+        preferAi: _useGeminiWhenAvailable && service.isAiAvailable,
       );
       if (!mounted) return;
       setState(() {
@@ -131,57 +131,12 @@ class _AiBudgetSuggesterSheetState
     }
   }
 
-  Future<void> _configureGeminiKey() async {
-    final controller = TextEditingController(
-      text: ref.read(geminiApiKeyProvider) ?? '',
-    );
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.auto_awesome, color: Colors.amber),
-            SizedBox(width: 8),
-            Expanded(child: Text('Gemini AI API Key')),
-          ],
-        ),
-        content: TextField(
-          controller: controller,
-          obscureText: true,
-          decoration: const InputDecoration(
-            labelText: 'Google Gemini API Key',
-            hintText: 'AIzaSy...',
-            prefixIcon: Icon(Icons.key),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              await ref
-                  .read(geminiApiKeyProvider.notifier)
-                  .setKey(controller.text.trim());
-              if (ctx.mounted) Navigator.of(ctx).pop(true);
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    if (saved == true && mounted) {
-      await _generate();
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final hasKey = ref.watch(aiBudgetSuggesterServiceProvider).hasApiKey;
+    final isAiAvailable =
+        ref.watch(aiBudgetSuggesterServiceProvider).isAiAvailable;
     final suggestion = _suggestion;
 
     return DraggableScrollableSheet(
@@ -291,47 +246,45 @@ class _AiBudgetSuggesterSheetState
                     Row(
                       children: [
                         Expanded(
-                          child: InkWell(
-                            onTap: _configureGeminiKey,
-                            borderRadius: BorderRadius.circular(10),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isAiAvailable
+                                  ? colorScheme.primaryContainer.withValues(alpha: 0.4)
+                                  : colorScheme.surfaceContainerLow,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: colorScheme.outlineVariant,
                               ),
-                              decoration: BoxDecoration(
-                                color: hasKey
-                                    ? colorScheme.primaryContainer.withValues(alpha: 0.4)
-                                    : colorScheme.surfaceContainerLow,
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: colorScheme.outlineVariant,
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  isAiAvailable
+                                      ? Icons.verified
+                                      : Icons.offline_bolt_outlined,
+                                  size: 16,
+                                  color: isAiAvailable
+                                      ? colorScheme.primary
+                                      : colorScheme.onSurfaceVariant,
                                 ),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    hasKey ? Icons.verified : Icons.vpn_key_outlined,
-                                    size: 16,
-                                    color: hasKey
-                                        ? colorScheme.primary
-                                        : colorScheme.onSurfaceVariant,
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    isAiAvailable
+                                        ? 'Firebase AI Connected (${GeminiReceiptScannerService.defaultModelName})'
+                                        : 'Smart Offline Mode • Instant trip estimator',
+                                    style: theme.textTheme.bodySmall,
                                   ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      hasKey
-                                          ? 'Gemini AI Connected (tap to update key)'
-                                          : 'Smart Offline Mode • Add Gemini key for AI mode',
-                                      style: theme.textTheme.bodySmall,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
-                        if (hasKey) ...[
+                        if (isAiAvailable) ...[
                           const SizedBox(width: 8),
                           FilledButton.tonalIcon(
                             key: const Key('generate_ai_budget_btn'),
