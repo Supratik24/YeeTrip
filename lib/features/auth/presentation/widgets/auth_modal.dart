@@ -7,7 +7,8 @@ import '../../../../core/auth/auth_models.dart';
 import '../../../../core/auth/auth_providers.dart';
 
 /// Modal bottom sheet allowing users to sign in or create an account via
-/// Google, Email/Password, or Indian Mobile OTP.
+/// Firebase-backed Google Sign-In, Email/Password (Sign In / Create Account / Reset),
+/// or Indian `+91` Phone OTP, while preserving Guest mode.
 class AuthModal extends ConsumerStatefulWidget {
   final String? reason;
   final bool isJoining;
@@ -25,9 +26,12 @@ class AuthModal extends ConsumerStatefulWidget {
 }
 
 class _AuthModalState extends ConsumerState<AuthModal> {
-  int _selectedTab = 0; // 0: Google, 1: Email, 2: Phone
+  int _selectedTab = 0; // 0: Google, 1: Email, 2: Phone OTP
+  bool _isCreateAccount = false;
+  bool _obscurePassword = true;
   bool _isLoading = false;
   String? _errorMessage;
+  String? _statusMessage;
 
   // Google OAuth Step 2 profile completion state
   bool _isGoogleProfileStep = false;
@@ -37,27 +41,24 @@ class _AuthModalState extends ConsumerState<AuthModal> {
   String? _profileNameError;
   String? _profileUpiError;
 
-  // Google form controllers
-  final _googleEmailController = TextEditingController();
-  final _googleNameController = TextEditingController();
-  final _googleUpiController = TextEditingController();
-
-  // Email form controllers
+  // Email/Password controllers
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _displayNameController = TextEditingController();
 
-  // Phone form controllers
+  // Phone OTP controllers & state
+  final _phoneNameController = TextEditingController();
   final _phoneController = TextEditingController();
   final _otpController = TextEditingController();
   bool _otpSent = false;
+  String? _verificationId;
+  int? _resendToken;
 
   @override
   void initState() {
     super.initState();
     final prefill = widget.prefilledUpi?.trim();
     if (prefill != null && prefill.isNotEmpty) {
-      _googleUpiController.text = prefill;
       _profileUpiController.text = prefill;
     }
   }
@@ -66,19 +67,24 @@ class _AuthModalState extends ConsumerState<AuthModal> {
   void dispose() {
     _profileNameController.dispose();
     _profileUpiController.dispose();
-    _googleEmailController.dispose();
-    _googleNameController.dispose();
-    _googleUpiController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     _displayNameController.dispose();
+    _phoneNameController.dispose();
     _phoneController.dispose();
     _otpController.dispose();
     super.dispose();
   }
 
+  String _formatError(Object e) {
+    return e
+        .toString()
+        .replaceFirst('FormatException: ', '')
+        .replaceFirst('AuthException: ', '')
+        .replaceFirst('Exception: ', '');
+  }
+
   Future<void> _handlePostSignIn(UserProfile user) async {
-    // Run zero-loss local trip migration
     final migrationService = ref.read(profileMigrationServiceProvider);
     final report = await migrationService.linkProfileToLocalTrips(user);
 
@@ -101,6 +107,7 @@ class _AuthModalState extends ConsumerState<AuthModal> {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _statusMessage = null;
       _profileNameError = null;
       _profileUpiError = null;
     });
@@ -112,11 +119,11 @@ class _AuthModalState extends ConsumerState<AuthModal> {
       if (mounted) {
         setState(() {
           _pendingGoogleAccount = account;
-          _profileNameController.text = account.displayName?.trim().isNotEmpty == true
-              ? account.displayName!.trim()
-              : auth.deriveDisplayNameFromEmail(account.email);
+          _profileNameController.text =
+              account.displayName?.trim().isNotEmpty == true
+                  ? account.displayName!.trim()
+                  : auth.deriveDisplayNameFromEmail(account.email);
 
-          // Pre-fill from passed UPI if any, otherwise let user type their own UPI ID.
           final prefill = widget.prefilledUpi?.trim();
           if (prefill != null && prefill.isNotEmpty) {
             _profileUpiController.text = prefill;
@@ -131,16 +138,14 @@ class _AuthModalState extends ConsumerState<AuthModal> {
       }
     } catch (e) {
       if (mounted) {
+        final err = e.toString().toLowerCase();
         setState(() {
           _isLoading = false;
-          final err = e.toString();
-          if (err.contains('canceled') ||
-              err.contains('cancelled') ||
-              err.contains('Sign in canceled')) {
-            _errorMessage = 'Google sign-in was cancelled';
+          if (err.contains('canceled') || err.contains('cancelled')) {
+            _errorMessage = 'Google sign-in was cancelled.';
           } else {
             _errorMessage =
-                'Google OAuth is unavailable on this build. Please enter your Gmail & UPI below or use Email / Phone OTP.';
+                'Google Sign-In failed: ${_formatError(e)}. You can also use Email or Phone OTP.';
           }
         });
       }
@@ -154,6 +159,7 @@ class _AuthModalState extends ConsumerState<AuthModal> {
     setState(() {
       _profileNameError = null;
       _profileUpiError = null;
+      _errorMessage = null;
     });
 
     if (name.isEmpty) {
@@ -162,12 +168,18 @@ class _AuthModalState extends ConsumerState<AuthModal> {
     }
 
     if (upi.isEmpty) {
-      setState(() => _profileUpiError = 'UPI ID is mandatory (e.g. name@bank or 9876543210@upi)');
+      setState(
+        () => _profileUpiError =
+            'UPI ID is mandatory (e.g. name@bank or 9876543210@upi)',
+      );
       return;
     }
 
     if (!RegExp(r'^[\w.\-]+@[\w.\-]+$').hasMatch(upi)) {
-      setState(() => _profileUpiError = 'Please enter a valid UPI ID (e.g. name@bank or 9876543210@upi)');
+      setState(
+        () => _profileUpiError =
+            'Please enter a valid UPI ID (e.g. name@bank or 9876543210@upi)',
+      );
       return;
     }
 
@@ -188,124 +200,138 @@ class _AuthModalState extends ConsumerState<AuthModal> {
       if (mounted) {
         setState(() {
           _isLoading = false;
-          _errorMessage = e.toString().replaceFirst('FormatException: ', '').replaceFirst('Exception: ', '');
+          _errorMessage = _formatError(e);
         });
       }
     }
   }
 
-  Future<void> _handleGoogleSignIn() async {
-    final email = _googleEmailController.text.trim();
-    final name = _googleNameController.text.trim();
-    final upi = _googleUpiController.text.trim();
-
-    if (widget.isJoining && upi.isEmpty) {
-      setState(() {
-        _errorMessage = 'UPI ID is mandatory to join a trip (e.g. yourname@okhdfcbank)';
-      });
-      return;
-    }
-
-    if (widget.isJoining && !RegExp(r'^[\w.\-]+@[\w.\-]+$').hasMatch(upi)) {
-      setState(() {
-        _errorMessage = 'Please enter a valid UPI ID (e.g. yourname@okhdfcbank)';
-      });
-      return;
-    }
-
-    if (email.isEmpty) {
-      setState(() {
-        _errorMessage = 'Please enter your Google email address to continue';
-      });
-      return;
-    }
-
-    if (!email.contains('@') || !email.contains('.')) {
-      setState(() {
-        _errorMessage = 'Please enter a valid Google email address (e.g. name@gmail.com)';
-      });
-      return;
-    }
-
+  Future<void> _handleEmailSubmit() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _statusMessage = null;
     });
 
     try {
       final auth = ref.read(authServiceProvider);
-      final user = await auth.signInWithGoogle(
-        customName: name.isNotEmpty ? name : null,
-        customEmail: email,
-        defaultUpiVpa: upi.isNotEmpty ? upi : null,
-      );
+      final UserProfile user;
+      if (_isCreateAccount) {
+        user = await auth.createAccountWithEmailPassword(
+          email: _emailController.text,
+          password: _passwordController.text,
+          displayName: _displayNameController.text,
+        );
+      } else {
+        user = await auth.signInWithEmailPassword(
+          email: _emailController.text,
+          password: _passwordController.text,
+        );
+      }
       await _handlePostSignIn(user);
     } catch (e) {
       if (mounted) {
         setState(() {
           _isLoading = false;
-          _errorMessage = e.toString().replaceFirst('FormatException: ', '').replaceFirst('Exception: ', '');
+          _errorMessage = _formatError(e);
         });
       }
     }
   }
 
-  Future<void> _handleEmailSignIn() async {
+  Future<void> _handlePasswordReset() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _statusMessage = null;
     });
 
     try {
       final auth = ref.read(authServiceProvider);
-      final user = await auth.signInWithEmailPassword(
-        email: _emailController.text,
-        password: _passwordController.text,
-        displayName: _displayNameController.text,
-      );
-      await _handlePostSignIn(user);
+      final email = _emailController.text.trim();
+      await auth.sendPasswordResetEmail(email: email);
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _statusMessage = 'Password reset link sent to $email. Check your inbox.';
+        });
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
           _isLoading = false;
-          _errorMessage = e.toString().replaceFirst('FormatException: ', '');
+          _errorMessage = _formatError(e);
         });
       }
     }
   }
 
-  Future<void> _handlePhoneSignIn() async {
-    if (!_otpSent) {
-      final cleanPhone = _phoneController.text.replaceAll(RegExp(r'[^\d]'), '');
-      if (cleanPhone.length < 10) {
-        setState(() => _errorMessage = 'Please enter a valid 10-digit mobile number');
+  Future<void> _handleSendPhoneOtp({bool isResend = false}) async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+      _statusMessage = null;
+    });
+
+    try {
+      final auth = ref.read(authServiceProvider);
+      final result = await auth.sendPhoneOtp(
+        phoneNumber: _phoneController.text,
+        displayName: _phoneNameController.text,
+        forceResendingToken: isResend ? _resendToken : null,
+      );
+
+      if (result.isAutoVerified) {
+        await _handlePostSignIn(result.autoVerifiedUser!);
         return;
       }
-      setState(() {
-        _otpSent = true;
-        _errorMessage = null;
-      });
+
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _otpSent = true;
+          _verificationId = result.verificationId;
+          _resendToken = result.resendToken;
+          _statusMessage =
+              '6-digit OTP sent via SMS to +91 ${_phoneController.text.trim()}.';
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = _formatError(e);
+        });
+      }
+    }
+  }
+
+  Future<void> _handleVerifyPhoneOtp() async {
+    final verId = _verificationId;
+    if (verId == null || verId.isEmpty) {
+      setState(() => _errorMessage = 'Please request an OTP first.');
       return;
     }
 
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _statusMessage = null;
     });
 
     try {
       final auth = ref.read(authServiceProvider);
-      final user = await auth.signInWithPhone(
-        phoneNumber: _phoneController.text,
+      final user = await auth.verifyPhoneOtp(
+        verificationId: verId,
         otp: _otpController.text,
-        displayName: _displayNameController.text,
+        displayName: _phoneNameController.text,
       );
       await _handlePostSignIn(user);
     } catch (e) {
       if (mounted) {
         setState(() {
           _isLoading = false;
-          _errorMessage = e.toString().replaceFirst('FormatException: ', '');
+          _errorMessage = _formatError(e);
         });
       }
     }
@@ -316,7 +342,7 @@ class _AuthModalState extends ConsumerState<AuthModal> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    // Step 2: After Google OAuth succeeds, allow editing name and mandate entering UPI ID
+    // Step 2 after Google OAuth succeeds: confirm display name and mandatory UPI ID
     if (_isGoogleProfileStep && _pendingGoogleAccount != null) {
       return Container(
         padding: EdgeInsets.fromLTRB(
@@ -334,20 +360,18 @@ class _AuthModalState extends ConsumerState<AuthModal> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Drag handle
               Center(
                 child: Container(
                   width: 36,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
+                    color:
+                        theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
               ),
               const SizedBox(height: 16),
-
-              // Header with Google avatar & verified email
               Row(
                 children: [
                   CircleAvatar(
@@ -361,7 +385,10 @@ class _AuthModalState extends ConsumerState<AuthModal> {
                             _profileNameController.text.isNotEmpty
                                 ? _profileNameController.text[0].toUpperCase()
                                 : 'G',
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 18,
+                            ),
                           )
                         : null,
                   ),
@@ -379,7 +406,11 @@ class _AuthModalState extends ConsumerState<AuthModal> {
                               ),
                             ),
                             const SizedBox(width: 6),
-                            const Icon(Icons.verified, color: Color(0xFF4285F4), size: 18),
+                            const Icon(
+                              Icons.verified,
+                              color: Color(0xFF4285F4),
+                              size: 18,
+                            ),
                           ],
                         ),
                         Text(
@@ -400,16 +431,21 @@ class _AuthModalState extends ConsumerState<AuthModal> {
                 ],
               ),
               const SizedBox(height: 16),
-
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.primaryContainer.withValues(alpha: 0.4),
+                  color:
+                      theme.colorScheme.primaryContainer.withValues(alpha: 0.4),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.info_outline, size: 20, color: theme.colorScheme.primary),
+                    Icon(
+                      Icons.info_outline,
+                      size: 20,
+                      color: theme.colorScheme.primary,
+                    ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
@@ -423,8 +459,6 @@ class _AuthModalState extends ConsumerState<AuthModal> {
                 ),
               ),
               const SizedBox(height: 20),
-
-              // Editable Name Field
               TextField(
                 key: const Key('google_profile_name_field'),
                 controller: _profileNameController,
@@ -434,13 +468,14 @@ class _AuthModalState extends ConsumerState<AuthModal> {
                   hintText: 'e.g. Supratik',
                   errorText: _profileNameError,
                   prefixIcon: const Icon(Icons.person_outline),
-                  helperText: 'Pre-filled from your Google account. You can edit this.',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  helperText:
+                      'Pre-filled from your Google account. You can edit this.',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
-
-              // Mandatory UPI ID Field
               TextField(
                 key: const Key('google_profile_upi_field'),
                 controller: _profileUpiController,
@@ -451,14 +486,15 @@ class _AuthModalState extends ConsumerState<AuthModal> {
                   errorText: _profileUpiError,
                   prefixIcon: const Icon(Icons.account_balance),
                   helperText: 'Please add correct UPI ID for seamless settlement',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
               ),
               const SizedBox(height: 10),
-
-              // Caution Line Banner
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
                   color: isDark
                       ? Colors.amber.shade900.withValues(alpha: 0.25)
@@ -475,14 +511,17 @@ class _AuthModalState extends ConsumerState<AuthModal> {
                     Icon(
                       Icons.warning_amber_rounded,
                       size: 18,
-                      color: isDark ? Colors.amber.shade300 : Colors.amber.shade800,
+                      color:
+                          isDark ? Colors.amber.shade300 : Colors.amber.shade800,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         'Caution: Please add correct UPI ID for seamless settlement',
                         style: theme.textTheme.bodySmall?.copyWith(
-                          color: isDark ? Colors.amber.shade200 : Colors.amber.shade900,
+                          color: isDark
+                              ? Colors.amber.shade200
+                              : Colors.amber.shade900,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -491,31 +530,10 @@ class _AuthModalState extends ConsumerState<AuthModal> {
                 ),
               ),
               const SizedBox(height: 20),
-
               if (_errorMessage != null) ...[
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.errorContainer,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.error_outline, color: theme.colorScheme.error, size: 20),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _errorMessage!,
-                          style: TextStyle(color: theme.colorScheme.onErrorContainer, fontSize: 13),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                _ErrorBanner(message: _errorMessage!),
                 const SizedBox(height: 16),
               ],
-
-              // Complete Profile Button
               SizedBox(
                 width: double.infinity,
                 height: 50,
@@ -526,7 +544,10 @@ class _AuthModalState extends ConsumerState<AuthModal> {
                       ? const SizedBox(
                           width: 20,
                           height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
                         )
                       : const Icon(Icons.check_circle_outline),
                   label: const Text(
@@ -572,13 +593,13 @@ class _AuthModalState extends ConsumerState<AuthModal> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Drag handle
             Center(
               child: Container(
                 width: 36,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
+                  color:
+                      theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -612,7 +633,8 @@ class _AuthModalState extends ConsumerState<AuthModal> {
                         ),
                       ),
                       Text(
-                        widget.reason ?? 'Sign in to link your traveler profile across trips',
+                        widget.reason ??
+                            'Sign in to sync trips across devices and link your profile',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
@@ -640,13 +662,13 @@ class _AuthModalState extends ConsumerState<AuthModal> {
               onSelectionChanged: (set) => setState(() {
                 _selectedTab = set.first;
                 _errorMessage = null;
+                _statusMessage = null;
               }),
             ),
             const SizedBox(height: 20),
 
             // Tab Content
             if (_selectedTab == 0) ...[
-              // 1-Tap Google OAuth Button
               SizedBox(
                 width: double.infinity,
                 height: 50,
@@ -658,7 +680,9 @@ class _AuthModalState extends ConsumerState<AuthModal> {
                     foregroundColor: const Color(0xFF1F1F1F),
                     elevation: 1,
                     side: BorderSide(color: Colors.grey.shade300),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
                   icon: _isLoading
                       ? const SizedBox(
@@ -690,93 +714,48 @@ class _AuthModalState extends ConsumerState<AuthModal> {
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(child: Divider(color: theme.colorScheme.outlineVariant)),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    child: Text(
-                      'OR SIGN IN MANUALLY',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                  ),
-                  Expanded(child: Divider(color: theme.colorScheme.outlineVariant)),
-                ],
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                key: const Key('google_email_field'),
-                controller: _googleEmailController,
-                keyboardType: TextInputType.emailAddress,
-                decoration: InputDecoration(
-                  labelText: 'Google Email Address *',
-                  hintText: 'e.g. yourname@gmail.com',
-                  prefixIcon: const Icon(Icons.mail_outline),
-                  helperText: 'Enter your Gmail address to connect your profile',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-              ),
               const SizedBox(height: 12),
-              TextField(
-                key: const Key('google_name_field'),
-                controller: _googleNameController,
-                textCapitalization: TextCapitalization.words,
-                decoration: InputDecoration(
-                  labelText: 'Your Full Name (optional)',
-                  hintText: 'e.g. Supratik',
-                  prefixIcon: const Icon(Icons.person_outline),
-                  helperText: 'Defaults to name from email if left blank',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const Key('google_upi_field'),
-                controller: _googleUpiController,
-                keyboardType: TextInputType.emailAddress,
-                decoration: InputDecoration(
-                  labelText: widget.isJoining ? 'Your UPI ID * (Required for joining)' : 'Your UPI ID (optional)',
-                  hintText: 'e.g. name@bank or 9876543210@upi',
-                  prefixIcon: const Icon(Icons.account_balance),
-                  helperText: 'Caution: Please add correct UPI ID for seamless settlement',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: OutlinedButton.icon(
-                  key: const Key('google_sign_in_btn'),
-                  onPressed: _isLoading ? null : _handleGoogleSignIn,
-                  icon: _isLoading
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.login),
-                  label: const Text('Continue with Email Above'),
+              Text(
+                'Authenticates securely with your Google account via Firebase Authentication and lets you set your UPI ID for instant trip settlements.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
             ] else if (_selectedTab == 1) ...[
-              // Email / Password Form
-              TextField(
-                key: const Key('auth_display_name_field'),
-                controller: _displayNameController,
-                decoration: InputDecoration(
-                  labelText: 'Your Name (optional)',
-                  hintText: 'e.g. Supratik',
-                  prefixIcon: const Icon(Icons.person_outline),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              // Email / Password: Separate Sign In and Create Account flows + Password Reset
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<bool>(
+                  key: const Key('email_auth_mode_toggle'),
+                  segments: const [
+                    ButtonSegment(value: false, label: Text('Sign In')),
+                    ButtonSegment(value: true, label: Text('Create Account')),
+                  ],
+                  selected: {_isCreateAccount},
+                  onSelectionChanged: (set) => setState(() {
+                    _isCreateAccount = set.first;
+                    _errorMessage = null;
+                    _statusMessage = null;
+                  }),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
+              if (_isCreateAccount) ...[
+                TextField(
+                  key: const Key('auth_display_name_field'),
+                  controller: _displayNameController,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: InputDecoration(
+                    labelText: 'Full Name (optional)',
+                    hintText: 'e.g. Supratik',
+                    prefixIcon: const Icon(Icons.person_outline),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
               TextField(
                 key: const Key('auth_email_field'),
                 controller: _emailController,
@@ -785,39 +764,85 @@ class _AuthModalState extends ConsumerState<AuthModal> {
                   labelText: 'Email Address',
                   hintText: 'e.g. user@example.com',
                   prefixIcon: const Icon(Icons.email_outlined),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
               ),
               const SizedBox(height: 12),
               TextField(
                 key: const Key('auth_password_field'),
                 controller: _passwordController,
-                obscureText: true,
+                obscureText: _obscurePassword,
                 decoration: InputDecoration(
                   labelText: 'Password',
                   hintText: 'At least 6 characters',
                   prefixIcon: const Icon(Icons.lock_outline),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _obscurePassword
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
+                    onPressed: () =>
+                        setState(() => _obscurePassword = !_obscurePassword),
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
               ),
-              const SizedBox(height: 16),
+              if (!_isCreateAccount) ...[
+                const SizedBox(height: 4),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    key: const Key('forgot_password_btn'),
+                    onPressed: _isLoading ? null : _handlePasswordReset,
+                    child: const Text('Forgot password?'),
+                  ),
+                ),
+              ] else
+                const SizedBox(height: 16),
               SizedBox(
                 width: double.infinity,
                 height: 48,
                 child: FilledButton(
-                  key: const Key('email_sign_in_btn'),
-                  onPressed: _isLoading ? null : _handleEmailSignIn,
+                  key: Key(
+                    _isCreateAccount
+                        ? 'email_create_account_btn'
+                        : 'email_sign_in_btn',
+                  ),
+                  onPressed: _isLoading ? null : _handleEmailSubmit,
                   child: _isLoading
                       ? const SizedBox(
                           width: 18,
                           height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
                         )
-                      : const Text('Sign In / Register'),
+                      : Text(_isCreateAccount ? 'Create Account' : 'Sign In'),
                 ),
               ),
             ] else ...[
-              // Indian Mobile Phone OTP Form
+              // Real +91 Indian Mobile Phone OTP Form via Firebase verifyPhoneNumber
+              TextField(
+                key: const Key('auth_phone_name_field'),
+                controller: _phoneNameController,
+                textCapitalization: TextCapitalization.words,
+                enabled: !_otpSent,
+                decoration: InputDecoration(
+                  labelText: 'Your Name (optional)',
+                  hintText: 'e.g. Supratik',
+                  prefixIcon: const Icon(Icons.person_outline),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
               TextField(
                 key: const Key('auth_phone_field'),
                 controller: _phoneController,
@@ -832,7 +857,9 @@ class _AuthModalState extends ConsumerState<AuthModal> {
                   prefixText: '+91 ',
                   hintText: '9876543210',
                   prefixIcon: const Icon(Icons.phone_android),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
               ),
               if (_otpSent) ...[
@@ -846,44 +873,132 @@ class _AuthModalState extends ConsumerState<AuthModal> {
                     LengthLimitingTextInputFormatter(6),
                   ],
                   decoration: InputDecoration(
-                    labelText: '6-digit OTP',
-                    hintText: 'Enter 123456',
+                    labelText: '6-digit SMS OTP',
+                    hintText: 'Enter 6-digit code',
                     prefixIcon: const Icon(Icons.pin),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
                 ),
+                const SizedBox(height: 4),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    TextButton(
+                      key: const Key('phone_change_number_btn'),
+                      onPressed: _isLoading
+                          ? null
+                          : () => setState(() {
+                                _otpSent = false;
+                                _verificationId = null;
+                                _otpController.clear();
+                                _statusMessage = null;
+                                _errorMessage = null;
+                              }),
+                      child: const Text('Change number'),
+                    ),
+                    TextButton(
+                      key: const Key('phone_resend_otp_btn'),
+                      onPressed: _isLoading
+                          ? null
+                          : () => _handleSendPhoneOtp(isResend: true),
+                      child: const Text('Resend OTP'),
+                    ),
+                  ],
+                ),
               ],
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,
                 height: 48,
                 child: FilledButton(
                   key: const Key('phone_submit_btn'),
-                  onPressed: _isLoading ? null : _handlePhoneSignIn,
+                  onPressed: _isLoading
+                      ? null
+                      : (_otpSent
+                          ? _handleVerifyPhoneOtp
+                          : () => _handleSendPhoneOtp()),
                   child: _isLoading
                       ? const SizedBox(
                           width: 18,
                           height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
                         )
-                      : Text(_otpSent ? 'Verify OTP & Sign In' : 'Send Verification OTP'),
+                      : Text(
+                          _otpSent
+                              ? 'Verify OTP & Sign In'
+                              : 'Send Verification OTP',
+                        ),
+                ),
+              ),
+            ],
+
+            if (_statusMessage != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                _statusMessage!,
+                style: TextStyle(
+                  color: Colors.green.shade700,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ],
 
             if (_errorMessage != null) ...[
               const SizedBox(height: 12),
-              Text(
-                _errorMessage!,
-                style: TextStyle(
-                  color: theme.colorScheme.error,
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
+              _ErrorBanner(message: _errorMessage!),
+            ],
+
+            if (!widget.isJoining) ...[
+              const SizedBox(height: 8),
+              Center(
+                child: TextButton(
+                  key: const Key('continue_as_guest_btn'),
+                  onPressed: _isLoading ? null : () => Navigator.of(context).pop(),
+                  child: const Text('Continue in Guest Mode (offline)'),
                 ),
               ),
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _ErrorBanner extends StatelessWidget {
+  final String message;
+
+  const _ErrorBanner({required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.errorContainer,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.error_outline, color: theme.colorScheme.error, size: 20),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                color: theme.colorScheme.onErrorContainer,
+                fontSize: 13,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
