@@ -23,6 +23,73 @@ import 'package:yeetrip/features/trips/domain/trip_model.dart';
 import 'package:yeetrip/features/settings/presentation/screens/settings_screen.dart';
 import 'package:yeetrip/features/trips/presentation/screens/trip_list_screen.dart';
 
+class _TestAuthBackend implements AuthBackend {
+  AuthUserSnapshot? _user;
+
+  @override
+  AuthUserSnapshot? get currentUser => _user;
+
+  @override
+  Future<AuthUserSnapshot> createUserWithEmailAndPassword({
+    required String email,
+    required String password,
+    String? displayName,
+  }) async {
+    _user = AuthUserSnapshot(
+      uid: 'uid_${email.hashCode}',
+      displayName: displayName,
+      email: email,
+      createdAt: DateTime.utc(2026, 12, 8),
+    );
+    return _user!;
+  }
+
+  @override
+  Future<String?> getIdToken({bool forceRefresh = false}) async =>
+      _user != null ? 'test-id-token' : null;
+
+  @override
+  Future<void> sendPasswordResetEmail({required String email}) async {}
+
+  @override
+  Future<AuthUserSnapshot> signInWithEmailAndPassword({
+    required String email,
+    required String password,
+  }) async =>
+      createUserWithEmailAndPassword(email: email, password: password);
+
+  @override
+  Future<AuthUserSnapshot> signInWithGoogleCredential({
+    required String idToken,
+    String? accessToken,
+    String? displayName,
+  }) async =>
+      throw UnimplementedError();
+
+  @override
+  Future<AuthUserSnapshot> signInWithPhoneCredential({
+    required String verificationId,
+    required String smsCode,
+    String? displayName,
+  }) async =>
+      throw UnimplementedError();
+
+  @override
+  Future<PhoneBackendOutcome> verifyPhoneNumber({
+    required String phoneNumber,
+    int? forceResendingToken,
+  }) async =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> signOut() async {
+    _user = null;
+  }
+
+  @override
+  Future<void> updateDisplayName(String displayName) async {}
+}
+
 class _FakeSyncEngine extends SyncEngine {
   final Map<String, TripSyncRoom> mockRooms = {};
   final _roomController = StreamController<TripSyncRoom?>.broadcast();
@@ -118,12 +185,16 @@ void main() {
       );
 
       final authStorage = InMemoryAuthStorage();
-      final authService = AuthService(storage: authStorage);
-      await authService.signInWithGoogle(
-        customEmail: 'tester@gmail.com',
-        customName: 'Tester',
-        defaultUpiVpa: 'tester@okhdfcbank',
+      final authService = AuthService(
+        backend: _TestAuthBackend(),
+        storage: authStorage,
       );
+      await authService.createAccountWithEmailPassword(
+        email: 'tester@gmail.com',
+        password: 'password123',
+        displayName: 'Tester',
+      );
+      await authService.updateProfile(defaultUpiVpa: 'tester@okhdfcbank');
 
       final testDb = AppDatabase(NativeDatabase.memory());
       addTearDown(() => testDb.close());
@@ -257,12 +328,16 @@ void main() {
     testWidgets('TripListScreen renders join trip button in AppBar and opens dialog',
         (tester) async {
       final authStorage = InMemoryAuthStorage();
-      final authService = AuthService(storage: authStorage);
-      await authService.signInWithGoogle(
-        customEmail: 'tester@gmail.com',
-        customName: 'Tester',
-        defaultUpiVpa: 'tester@okhdfcbank',
+      final authService = AuthService(
+        backend: _TestAuthBackend(),
+        storage: authStorage,
       );
+      await authService.createAccountWithEmailPassword(
+        email: 'tester@gmail.com',
+        password: 'password123',
+        displayName: 'Tester',
+      );
+      await authService.updateProfile(defaultUpiVpa: 'tester@okhdfcbank');
 
       await tester.pumpWidget(
         ProviderScope(
@@ -328,12 +403,16 @@ void main() {
       addTearDown(() => testDb.close());
 
       final authStorage = InMemoryAuthStorage();
-      final authService = AuthService(storage: authStorage);
-      await authService.signInWithGoogle(
-        customEmail: 'rohan@gmail.com',
-        customName: 'Rohan',
-        defaultUpiVpa: 'rohan@okhdfcbank',
+      final authService = AuthService(
+        backend: _TestAuthBackend(),
+        storage: authStorage,
       );
+      await authService.createAccountWithEmailPassword(
+        email: 'rohan@gmail.com',
+        password: 'password123',
+        displayName: 'Rohan',
+      );
+      await authService.updateProfile(defaultUpiVpa: 'rohan@okhdfcbank');
 
       final createdAt = DateTime.utc(2026, 12, 1, 9, 0);
       final snapshot = RemoteTripSnapshot(
