@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -86,7 +88,7 @@ class TripListScreen extends ConsumerWidget {
       }
     }
     if (context.mounted) {
-      context.push('/trips/new');
+      unawaited(context.push('/trips/new'));
     }
   }
 
@@ -209,37 +211,46 @@ class TripListScreen extends ConsumerWidget {
                           icon: const Icon(Icons.add),
                           label: const Text('Plan your first trip'),
                         ),
-                        const SizedBox(height: 12),
-                        OutlinedButton.icon(
-                          key: const Key('seed_demo_trip_btn'),
-                          onPressed: () async {
-                            final scaffoldMessenger = ScaffoldMessenger.of(context);
-                            scaffoldMessenger.showSnackBar(
-                              const SnackBar(
-                                content: Text('Setting up demo trip...'),
-                                duration: Duration(seconds: 1),
-                              ),
-                            );
-                            try {
-                              final tripId = await DemoDataSeeder.seedDemoTrip(
-                                tripRepo: ref.read(tripRepositoryProvider),
-                                expenseRepo: ref.read(expenseRepositoryProvider),
-                                itineraryRepo:
-                                    ref.read(itineraryRepositoryProvider),
-                                placeRepo: ref.read(tripPlaceRepositoryProvider),
-                              );
-                              if (context.mounted) {
-                                context.go('/trips/$tripId');
-                              }
-                            } catch (e) {
+                        if (kDebugMode) ...[
+                          const SizedBox(height: 12),
+                          OutlinedButton.icon(
+                            key: const Key('seed_demo_trip_btn'),
+                            onPressed: () async {
+                              final scaffoldMessenger =
+                                  ScaffoldMessenger.of(context);
                               scaffoldMessenger.showSnackBar(
-                                SnackBar(content: Text('Failed to seed demo trip: $e')),
+                                const SnackBar(
+                                  content: Text('Setting up demo trip...'),
+                                  duration: Duration(seconds: 1),
+                                ),
                               );
-                            }
-                          },
-                          icon: const Icon(Icons.auto_awesome),
-                          label: const Text('Explore with demo trip'),
-                        ),
+                              try {
+                                final tripId =
+                                    await DemoDataSeeder.seedDemoTrip(
+                                  tripRepo: ref.read(tripRepositoryProvider),
+                                  expenseRepo:
+                                      ref.read(expenseRepositoryProvider),
+                                  itineraryRepo:
+                                      ref.read(itineraryRepositoryProvider),
+                                  placeRepo:
+                                      ref.read(tripPlaceRepositoryProvider),
+                                );
+                                if (context.mounted) {
+                                  context.go('/trips/$tripId');
+                                }
+                              } catch (e) {
+                                scaffoldMessenger.showSnackBar(
+                                  SnackBar(
+                                    content:
+                                        Text('Failed to seed demo trip: $e'),
+                                  ),
+                                );
+                              }
+                            },
+                            icon: const Icon(Icons.auto_awesome),
+                            label: const Text('Explore with demo trip'),
+                          ),
+                        ],
                       ],
                     ),
                   ),
