@@ -21,6 +21,7 @@ import 'package:yeetrip/features/expenses/presentation/screens/expense_list_scre
 import 'package:yeetrip/features/places/domain/trip_place_model.dart';
 import 'package:yeetrip/features/places/presentation/screens/trip_places_screen.dart';
 import 'package:yeetrip/features/places/services/cached_tile_provider.dart';
+import 'package:yeetrip/features/places/services/map_api_config.dart';
 import 'package:yeetrip/features/places/services/place_lookup_service.dart';
 import 'package:yeetrip/features/settings/presentation/screens/settings_screen.dart';
 import 'package:yeetrip/features/trips/domain/trip_model.dart';
@@ -274,8 +275,31 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('offline_places_map_preview')), findsOneWidget);
+      expect(find.byKey(const Key('missing_map_api_key_banner')), findsOneWidget);
       expect(find.textContaining('Solang Ridge'), findsOneWidget);
       expect(find.textContaining('Old Manali Cafe'), findsOneWidget);
+    });
+
+    testWidgets('TripPlacesScreen handles missing Geoapify key gracefully in empty state',
+        (tester) async {
+      MapApiConfig.setRuntimeOverride(null);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            tripDetailsProvider('trip-p2')
+                .overrideWith((_) => Stream.value(sampleTrip)),
+            tripPlacesProvider('trip-p2')
+                .overrideWith((_) => Stream.value(const <TripPlaceModel>[])),
+          ],
+          child: const MaterialApp(
+            home: TripPlacesScreen(tripId: 'trip-p2'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('missing_map_api_key_banner')), findsOneWidget);
+      expect(find.textContaining('OpenStreetMap fallback'), findsOneWidget);
     });
 
     test('buildNavigationUri and buildRouteUri preserve 1->2->3->4 order', () {
@@ -369,6 +393,15 @@ void main() {
       expect(
         PlaceLookupService.sanitizeCityHint('Goa Trip 2026'),
         equals('Goa'),
+      );
+      expect(MapApiConfig.envGeoapifyApiKey, isEmpty);
+      expect(
+        MapTileStyle.voyager.primaryUrlTemplate(null),
+        contains('basemaps.cartocdn.com'),
+      );
+      expect(
+        MapTileStyle.dark.primaryUrlTemplate(''),
+        contains('dark_all'),
       );
     });
   });
@@ -504,6 +537,7 @@ void main() {
             packageName: 'com.google.android.apps.nbu.paisa.user',
           );
 
+      // Hidden by default until user enables Labs in Settings
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -516,8 +550,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const Key('detected_payment_banner')), findsOneWidget);
-      expect(find.textContaining('Fisherman Wharf'), findsOneWidget);
+      expect(find.byKey(const Key('detected_payment_banner')), findsNothing);
 
       await tester.pumpWidget(
         UncontrolledProviderScope(
@@ -543,12 +576,43 @@ void main() {
       );
       expect(find.byKey(const Key('home_widget_settings_card')), findsOneWidget);
 
+      expect(
+        find.byKey(const Key('payment_autolog_settings_card')),
+        findsNothing,
+      );
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('labs_toggle_switch')),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.byKey(const Key('labs_toggle_switch')));
+      await tester.pumpAndSettle();
+
       await tester.scrollUntilVisible(
         find.byKey(const Key('payment_autolog_settings_card')),
         250,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.byKey(const Key('payment_autolog_settings_card')), findsOneWidget);
+      expect(
+        find.byKey(const Key('payment_autolog_settings_card')),
+        findsOneWidget,
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: ExpenseListScreen(
+              trip: sampleTrip.copyWith(recurringCount: 0),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('detected_payment_banner')), findsOneWidget);
+      expect(find.textContaining('Fisherman Wharf'), findsOneWidget);
     });
   });
 }
