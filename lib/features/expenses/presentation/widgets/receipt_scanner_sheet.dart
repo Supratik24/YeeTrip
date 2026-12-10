@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -89,20 +90,6 @@ class _ReceiptScannerSheetState extends ConsumerState<ReceiptScannerSheet> {
   }
 
   Future<void> _pickImage(ImageSource source) async {
-    // If Gemini Vision is selected, check for API key
-    if (_selectedEngine == OcrEngine.geminiVision) {
-      final hasKey = ref.read(geminiReceiptScannerServiceProvider).hasApiKey;
-      if (!hasKey) {
-        final keySaved = await _showApiKeyDialog();
-        if (!keySaved) {
-          setState(() {
-            _statusMessage = 'Gemini API key is required to use AI Bill Scanner.';
-          });
-          return;
-        }
-      }
-    }
-
     setState(() {
       _isProcessing = true;
       _statusMessage = 'Opening ${source == ImageSource.camera ? "camera" : "gallery"}...';
@@ -181,69 +168,6 @@ class _ReceiptScannerSheetState extends ConsumerState<ReceiptScannerSheet> {
     }
   }
 
-  Future<bool> _showApiKeyDialog() async {
-    final controller = TextEditingController(
-      text: ref.read(geminiApiKeyProvider) ?? '',
-    );
-
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.auto_awesome, color: Colors.amber),
-            SizedBox(width: 8),
-            Text('Gemini Vision API Key'),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Gemini Vision AI provides state-of-the-art receipt recognition (99%+ accuracy for complex & thermal bills).',
-              style: TextStyle(fontSize: 13),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              decoration: const InputDecoration(
-                labelText: 'Google Gemini API Key',
-                hintText: 'AIzaSy...',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.key),
-              ),
-              obscureText: true,
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Get a 100% free API key at:\naistudio.google.com',
-              style: TextStyle(fontSize: 12, color: Colors.blueGrey),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final key = controller.text.trim();
-              if (key.isNotEmpty) {
-                ref.read(geminiApiKeyProvider.notifier).setKey(key);
-                Navigator.of(ctx).pop(true);
-              }
-            },
-            child: const Text('Save Key'),
-          ),
-        ],
-      ),
-    );
-
-    return saved ?? false;
-  }
-
   void _applyReceipt() {
     if (_parsedReceipt == null || _parsedReceipt!.amountPaise == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -265,8 +189,8 @@ class _ReceiptScannerSheetState extends ConsumerState<ReceiptScannerSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final samples = ref.read(receiptScannerServiceProvider).getSampleReceipts();
-    final hasGeminiKey = ref.watch(geminiReceiptScannerServiceProvider).hasApiKey;
+    final isGeminiAvailable =
+        ref.watch(geminiReceiptScannerServiceProvider).isAvailable;
 
     return DraggableScrollableSheet(
       initialChildSize: 0.88,
@@ -343,53 +267,57 @@ class _ReceiptScannerSheetState extends ConsumerState<ReceiptScannerSheet> {
                     ),
                     const SizedBox(height: 12),
 
-                    // Gemini Key Info Banner (if Gemini selected)
+                    // Firebase AI Logic Info Banner (if Gemini selected)
                     if (_selectedEngine == OcrEngine.geminiVision) ...[
-                      InkWell(
-                        onTap: _showApiKeyDialog,
-                        borderRadius: BorderRadius.circular(10),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: hasGeminiKey
-                                ? Colors.teal.withValues(alpha: 0.1)
-                                : Colors.amber.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: hasGeminiKey
-                                  ? Colors.teal.withValues(alpha: 0.3)
-                                  : Colors.amber.withValues(alpha: 0.5),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: isGeminiAvailable
+                              ? Colors.teal.withValues(alpha: 0.1)
+                              : Colors.amber.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: isGeminiAvailable
+                                ? Colors.teal.withValues(alpha: 0.3)
+                                : Colors.amber.withValues(alpha: 0.5),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              isGeminiAvailable
+                                  ? Icons.auto_awesome
+                                  : Icons.cloud_off_outlined,
+                              size: 16,
+                              color: isGeminiAvailable
+                                  ? Colors.teal
+                                  : Colors.amber[800],
                             ),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                hasGeminiKey ? Icons.check_circle : Icons.vpn_key,
-                                size: 16,
-                                color: hasGeminiKey ? Colors.teal : Colors.amber[800],
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  hasGeminiKey
-                                      ? 'Gemini Vision AI Active (Google 1.5 Flash)'
-                                      : 'Tap to configure free Gemini API key',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                    color: hasGeminiKey ? Colors.teal : Colors.amber[900],
-                                  ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                isGeminiAvailable
+                                    ? 'Gemini Vision AI Active (${GeminiReceiptScannerService.defaultModelName})'
+                                    : 'Firebase AI Logic not initialized yet',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: isGeminiAvailable
+                                      ? Colors.teal
+                                      : Colors.amber[900],
                                 ),
                               ),
-                              Text(
-                                hasGeminiKey ? 'Change' : 'Set Key',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                  color: hasGeminiKey ? Colors.teal : Colors.amber[900],
-                                ),
+                            ),
+                            Text(
+                              'Firebase AI',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: isGeminiAvailable
+                                    ? Colors.teal
+                                    : Colors.amber[900],
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -423,27 +351,32 @@ class _ReceiptScannerSheetState extends ConsumerState<ReceiptScannerSheet> {
                     ),
                     const SizedBox(height: 16),
 
-                    // Quick Indian Receipt Samples
-                    Text(
-                      'Sample Receipts for Quick Testing:',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: theme.colorScheme.primary,
+                    // Quick Indian Receipt Samples (debug builds only)
+                    if (kDebugMode) ...[
+                      Text(
+                        'Sample Receipts for Quick Testing:',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: theme.colorScheme.primary,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: samples.map((sample) {
-                        return ActionChip(
-                          avatar: const Icon(Icons.receipt, size: 16),
-                          label: Text(sample.title),
-                          onPressed: () => _loadSample(sample),
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 16),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: ref
+                            .read(receiptScannerServiceProvider)
+                            .getSampleReceipts()
+                            .map((sample) {
+                          return ActionChip(
+                            avatar: const Icon(Icons.receipt, size: 16),
+                            label: Text(sample.title),
+                            onPressed: () => _loadSample(sample),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
 
                     // OCR / Receipt Text Field
                     TextField(
