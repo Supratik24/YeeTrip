@@ -84,17 +84,17 @@ void main() {
       });
 
       final sampleContacts = [
-        Contact(
+        const Contact(
           displayName: 'Aarav Sharma',
-          phones: const [Phone(number: '9876543210')],
+          phones: [Phone(number: '9876543210')],
         ),
-        Contact(
+        const Contact(
           displayName: 'Diya Patel',
-          phones: const [Phone(number: '9123456780')],
+          phones: [Phone(number: '9123456780')],
         ),
-        Contact(
+        const Contact(
           displayName: 'Kabir Mehta',
-          phones: const [Phone(number: '9988776655')],
+          phones: [Phone(number: '9988776655')],
         ),
       ];
 
