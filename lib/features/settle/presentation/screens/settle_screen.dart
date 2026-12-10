@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -183,51 +185,53 @@ class SettleScreen extends ConsumerWidget {
     );
 
     if (!launched && context.mounted) {
-      showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('UPI Payment'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Could not open ${selectedApp.label} directly.'),
-              const SizedBox(height: 12),
-              Text(
-                'Payee: $toName',
-                style: const TextStyle(fontWeight: FontWeight.bold),
+      unawaited(
+        showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('UPI Payment'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Could not open ${selectedApp.label} directly.'),
+                const SizedBox(height: 12),
+                Text(
+                  'Payee: $toName',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                Text('UPI ID: $toVpa'),
+                Text(
+                  'Amount: ${Money.formatAmount(payment.amountPaise, currencyCode: trip.currency)}',
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'You can copy the UPI ID and complete the payment manually using Google Pay, PhonePe, Paytm, or BHIM.',
+                  style: TextStyle(fontSize: 12),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton.icon(
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: toVpa));
+                  Navigator.of(ctx).pop();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Copied "$toVpa" to clipboard'),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.copy, size: 16),
+                label: const Text('Copy UPI ID'),
               ),
-              Text('UPI ID: $toVpa'),
-              Text(
-                'Amount: ${Money.formatAmount(payment.amountPaise, currencyCode: trip.currency)}',
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'You can copy the UPI ID and complete the payment manually using Google Pay, PhonePe, Paytm, or BHIM.',
-                style: TextStyle(fontSize: 12),
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('OK'),
               ),
             ],
           ),
-          actions: [
-            TextButton.icon(
-              onPressed: () {
-                Clipboard.setData(ClipboardData(text: toVpa));
-                Navigator.of(ctx).pop();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('Copied "$toVpa" to clipboard'),
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              },
-              icon: const Icon(Icons.copy, size: 16),
-              label: const Text('Copy UPI ID'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('OK'),
-            ),
-          ],
         ),
       );
     }
@@ -462,10 +466,10 @@ class SettleScreen extends ConsumerWidget {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
+                          const Icon(
                             Icons.check_circle_outline,
                             size: 48,
-                            color: const Color(0xFF10B981),
+                            color: Color(0xFF10B981),
                           ),
                           const SizedBox(height: 12),
                           const Text(
