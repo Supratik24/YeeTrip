@@ -6,6 +6,72 @@ import 'package:yeetrip/core/auth/auth_service.dart';
 import 'package:yeetrip/core/auth/auth_storage.dart';
 import 'package:yeetrip/features/trips/presentation/screens/trip_setup_screen.dart';
 
+class _TripSetupTestAuthBackend implements AuthBackend {
+  AuthUserSnapshot? _user;
+
+  @override
+  AuthUserSnapshot? get currentUser => _user;
+
+  @override
+  Future<AuthUserSnapshot> createUserWithEmailAndPassword({
+    required String email,
+    required String password,
+    String? displayName,
+  }) async {
+    _user = AuthUserSnapshot(
+      uid: 'uid_setup_1',
+      displayName: displayName,
+      email: email,
+      createdAt: DateTime.utc(2026, 12, 8),
+    );
+    return _user!;
+  }
+
+  @override
+  Future<String?> getIdToken({bool forceRefresh = false}) async => null;
+
+  @override
+  Future<void> sendPasswordResetEmail({required String email}) async {}
+
+  @override
+  Future<AuthUserSnapshot> signInWithEmailAndPassword({
+    required String email,
+    required String password,
+  }) async =>
+      createUserWithEmailAndPassword(email: email, password: password);
+
+  @override
+  Future<AuthUserSnapshot> signInWithGoogleCredential({
+    required String idToken,
+    String? accessToken,
+    String? displayName,
+  }) async =>
+      throw UnimplementedError();
+
+  @override
+  Future<AuthUserSnapshot> signInWithPhoneCredential({
+    required String verificationId,
+    required String smsCode,
+    String? displayName,
+  }) async =>
+      throw UnimplementedError();
+
+  @override
+  Future<PhoneBackendOutcome> verifyPhoneNumber({
+    required String phoneNumber,
+    int? forceResendingToken,
+  }) async =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> signOut() async {
+    _user = null;
+  }
+
+  @override
+  Future<void> updateDisplayName(String displayName) async {}
+}
+
 void main() {
   testWidgets('TripSetupScreen validates required fields and shows inline errors', (WidgetTester tester) async {
     await tester.pumpWidget(
@@ -63,10 +129,14 @@ void main() {
 
   testWidgets('TripSetupScreen pre-populates traveler name when user is authenticated', (WidgetTester tester) async {
     final storage = InMemoryAuthStorage();
-    final authService = AuthService(storage: storage);
-    await authService.signInWithGoogle(
-      customEmail: 'supratik@gmail.com',
-      customName: 'Supratik',
+    final authService = AuthService(
+      backend: _TripSetupTestAuthBackend(),
+      storage: storage,
+    );
+    await authService.createAccountWithEmailPassword(
+      email: 'supratik@gmail.com',
+      password: 'password123',
+      displayName: 'Supratik',
     );
 
     await tester.pumpWidget(
