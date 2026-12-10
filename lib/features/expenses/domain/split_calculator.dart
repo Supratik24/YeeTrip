@@ -78,7 +78,7 @@ class SplitCalculator {
       floorSum += floorVal;
     }
 
-    var leftoverPaise = totalPaise - floorSum;
+    final leftoverPaise = totalPaise - floorSum;
 
     // Distribute leftover paise to travelers with the largest remainders
     final rankedKeys = List<String>.from(sortedKeys)
@@ -137,7 +137,7 @@ class SplitCalculator {
       floorSum += floorVal;
     }
 
-    var leftoverPaise = totalPaise - floorSum;
+    final leftoverPaise = totalPaise - floorSum;
 
     // Distribute leftover paise to travelers with the largest remainder
     final rankedKeys = List<String>.from(sortedKeys)
