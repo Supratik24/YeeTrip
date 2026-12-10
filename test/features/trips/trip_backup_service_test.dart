@@ -88,23 +88,27 @@ void main() {
       final decoded = jsonDecode(jsonStr) as Map<String, dynamic>;
       expect(decoded['version'], equals(1));
       expect(decoded['app'], equals('YeeTrip'));
-      expect(decoded['trip']['name'], equals('Jaipur Heritage Tour 🏰'));
-      expect(decoded['trip']['totalBudgetPaise'], equals(8000000));
-      expect(decoded['trip']['days'], equals(4));
+      final tripJson = decoded['trip'] as Map<String, dynamic>;
+      expect(tripJson['name'], equals('Jaipur Heritage Tour 🏰'));
+      expect(tripJson['totalBudgetPaise'], equals(8000000));
+      expect(tripJson['days'], equals(4));
 
-      final travelers = decoded['trip']['travelers'] as List;
+      final travelers = tripJson['travelers'] as List<dynamic>;
       expect(travelers.length, equals(2));
-      expect(travelers[0]['name'], equals('Aarav'));
-      expect(travelers[0]['upiVpa'], equals('aarav@okhdfc'));
+      final firstTraveler = travelers[0] as Map<String, dynamic>;
+      expect(firstTraveler['name'], equals('Aarav'));
+      expect(firstTraveler['upiVpa'], equals('aarav@okhdfc'));
 
-      final allocations = decoded['trip']['categoryAllocations'] as Map<String, dynamic>;
+      final allocations =
+          tripJson['categoryAllocations'] as Map<String, dynamic>;
       expect(allocations['Stay'], equals(40));
 
-      final expenses = decoded['expenses'] as List;
+      final expenses = decoded['expenses'] as List<dynamic>;
       expect(expenses.length, equals(2));
-      expect(expenses[0]['description'], equals('Heritage Haveli Hotel'));
-      expect(expenses[0]['amountPaise'], equals(2000000));
-      expect(expenses[0]['splits'].length, equals(2));
+      final firstExpense = expenses[0] as Map<String, dynamic>;
+      expect(firstExpense['description'], equals('Heritage Haveli Hotel'));
+      expect(firstExpense['amountPaise'], equals(2000000));
+      expect((firstExpense['splits'] as List<dynamic>).length, equals(2));
     });
   });
 
