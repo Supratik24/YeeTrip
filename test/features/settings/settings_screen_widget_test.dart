@@ -53,5 +53,24 @@ void main() {
     expect(find.text('Export & share CSV'), findsOneWidget);
     expect(find.text('About YeeTrip'), findsOneWidget);
     expect(find.text('100% Offline & Private'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('open_privacy_policy_btn')),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.byKey(const Key('open_privacy_policy_btn')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('open_privacy_policy_btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('privacy_policy_dialog')), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('labs_settings_card')),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.byKey(const Key('labs_settings_card')), findsOneWidget);
   });
 }
