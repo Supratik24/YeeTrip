@@ -9,6 +9,8 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../../core/app_logger.dart';
+
 /// Available real-world map tile styles backed primarily by Geoapify high-speed
 /// CDN tiles (for Street, Classic, Dark) and ArcGIS/OSM with automatic fallback.
 enum MapTileStyle {
@@ -190,7 +192,9 @@ class _CachedTileImageProvider extends ImageProvider<_CachedTileImageProvider> {
           try {
             await cacheFile.parent.create(recursive: true);
             await cacheFile.writeAsBytes(bytes, flush: false);
-          } catch (_) {}
+          } catch (e, st) {
+            AppLogger.logError('Failed to write map tile cache file', e, st);
+          }
         }
         final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
         return await decode(buffer);
