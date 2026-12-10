@@ -1,154 +1,367 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:yeetrip/core/auth/auth_models.dart';
 import 'package:yeetrip/core/auth/auth_service.dart';
 import 'package:yeetrip/core/auth/auth_storage.dart';
 
+class _MockGoogleAccount extends Mock implements GoogleSignInAccount {}
+
+class _FakeAuthBackend implements AuthBackend {
+  final Map<String, ({String password, AuthUserSnapshot user})> _emailUsers = {};
+  final Set<String> passwordResetEmailsSent = {};
+  String? lastPhoneRequested;
+  bool autoVerifyNextPhone = false;
+  String validSmsOtp = '654321';
+  AuthUserSnapshot? _currentUser;
+  String? idTokenValue = 'firebase-id-token-1';
+
+  @override
+  AuthUserSnapshot? get currentUser => _currentUser;
+
+  @override
+  Future<String?> getIdToken({bool forceRefresh = false}) async {
+    if (_currentUser == null) return null;
+    return forceRefresh ? '${idTokenValue}_refreshed' : idTokenValue;
+  }
+
+  @override
+  Future<AuthUserSnapshot> signInWithEmailAndPassword({
+    required String email,
+    required String password,
+  }) async {
+    final record = _emailUsers[email];
+    if (record == null || record.password != password) {
+      throw const AuthException(
+        'Incorrect email or password. Please verify your credentials.',
+      );
+    }
+    _currentUser = record.user;
+    return record.user;
+  }
+
+  @override
+  Future<AuthUserSnapshot> createUserWithEmailAndPassword({
+    required String email,
+    required String password,
+    String? displayName,
+  }) async {
+    if (_emailUsers.containsKey(email)) {
+      throw const AuthException(
+        'An account already exists for this email. Sign in instead or reset your password.',
+      );
+    }
+    final user = AuthUserSnapshot(
+      uid: 'fb_email_${_emailUsers.length + 1}',
+      displayName: displayName,
+      email: email,
+      createdAt: DateTime.utc(2026, 12, 8),
+    );
+    _emailUsers[email] = (password: password, user: user);
+    _currentUser = user;
+    return user;
+  }
+
+  @override
+  Future<void> sendPasswordResetEmail({required String email}) async {
+    passwordResetEmailsSent.add(email);
+  }
+
+  @override
+  Future<PhoneBackendOutcome> verifyPhoneNumber({
+    required String phoneNumber,
+    int? forceResendingToken,
+  }) async {
+    lastPhoneRequested = phoneNumber;
+    if (autoVerifyNextPhone) {
+      final user = AuthUserSnapshot(
+        uid: 'fb_phone_${phoneNumber.substring(phoneNumber.length - 4)}',
+        phoneNumber: phoneNumber,
+        createdAt: DateTime.utc(2026, 12, 8),
+      );
+      _currentUser = user;
+      return PhoneBackendOutcome(autoVerifiedUser: user);
+    }
+    return const PhoneBackendOutcome(
+      verificationId: 'ver-id-91',
+      resendToken: 7,
+    );
+  }
+
+  @override
+  Future<AuthUserSnapshot> signInWithPhoneCredential({
+    required String verificationId,
+    required String smsCode,
+    String? displayName,
+  }) async {
+    if (verificationId != 'ver-id-91') {
+      throw const AuthException('OTP session expired. Please request a new code.');
+    }
+    if (smsCode != validSmsOtp) {
+      throw const AuthException(
+        'Incorrect 6-digit OTP. Please check the SMS code and try again.',
+      );
+    }
+    final phone = lastPhoneRequested ?? '+919876543210';
+    final user = AuthUserSnapshot(
+      uid: 'fb_phone_${phone.substring(phone.length - 4)}',
+      displayName: displayName,
+      phoneNumber: phone,
+      createdAt: DateTime.utc(2026, 12, 8),
+    );
+    _currentUser = user;
+    return user;
+  }
+
+  @override
+  Future<AuthUserSnapshot> signInWithGoogleCredential({
+    required String idToken,
+    String? accessToken,
+    String? displayName,
+  }) async {
+    final user = AuthUserSnapshot(
+      uid: 'fb_google_1',
+      displayName: displayName ?? 'Google User',
+      email: 'supratik@gmail.com',
+      photoUrl: 'https://example.com/avatar.png',
+      createdAt: DateTime.utc(2026, 12, 8),
+    );
+    _currentUser = user;
+    return user;
+  }
+
+  @override
+  Future<void> updateDisplayName(String displayName) async {
+    if (_currentUser != null) {
+      _currentUser = AuthUserSnapshot(
+        uid: _currentUser!.uid,
+        displayName: displayName,
+        email: _currentUser!.email,
+        phoneNumber: _currentUser!.phoneNumber,
+        photoUrl: _currentUser!.photoUrl,
+        createdAt: _currentUser!.createdAt,
+      );
+    }
+  }
+
+  @override
+  Future<void> signOut() async {
+    _currentUser = null;
+  }
+}
+
+GoogleSignInAccount _fakeGoogleAccount({
+  String idToken = 'google-id-token-123',
+  String email = 'supratik@gmail.com',
+  String? displayName = 'Supratik Sangram',
+}) {
+  final account = _MockGoogleAccount();
+  when(() => account.id).thenReturn('g-123');
+  when(() => account.email).thenReturn(email);
+  when(() => account.displayName).thenReturn(displayName);
+  when(() => account.photoUrl).thenReturn('https://example.com/photo.png');
+  when(() => account.authentication)
+      .thenReturn(GoogleSignInAuthentication(idToken: idToken));
+  return account;
+}
+
 void main() {
   late InMemoryAuthStorage storage;
+  late _FakeAuthBackend backend;
   late AuthService service;
 
   setUp(() {
     storage = InMemoryAuthStorage();
-    service = AuthService(storage: storage);
+    backend = _FakeAuthBackend();
+    service = AuthService(backend: backend, storage: storage);
   });
 
   tearDown(() {
     service.dispose();
   });
 
-  group('AuthService Tests', () {
-    test('Initial state is Guest mode', () {
+  group('Firebase AuthService Tests', () {
+    test('Initial state is Guest and restoreSession ignores SharedPreferences if Firebase currentUser is null', () async {
       expect(service.currentState.isGuest, isTrue);
       expect(service.currentState.isAuthenticated, isFalse);
-      expect(service.currentState.user, isNull);
-    });
+      expect(await service.getIdToken(), isNull);
 
-    test('Sign in with Google creates profile and sets authenticated state', () async {
-      final user = await service.signInWithGoogle(
-        customName: 'Aarav Sharma',
-        customEmail: 'aarav@gmail.com',
-        defaultUpiVpa: 'aarav@okhdfcbank',
+      // Even if local storage contains a cached profile, Firebase currentUser == null stays Guest.
+      await storage.saveProfile(
+        UserProfile(
+          uid: 'stale-local-uid',
+          displayName: 'Stale User',
+          email: 'stale@example.com',
+          createdAt: DateTime.utc(2026, 12, 8),
+        ),
       );
 
-      expect(service.currentState.isAuthenticated, isTrue);
-      expect(service.currentState.isGuest, isFalse);
-      expect(user.displayName, equals('Aarav Sharma'));
-      expect(user.email, equals('aarav@gmail.com'));
-      expect(user.defaultUpiVpa, equals('aarav@okhdfcbank'));
-
-      // Check stored in storage
-      final stored = await storage.loadStoredProfile();
-      expect(stored?.displayName, equals('Aarav Sharma'));
+      final restored = await service.restoreSession();
+      expect(restored.isGuest, isTrue);
+      expect(restored.user, isNull);
     });
 
-    test('Sign in with Email and Password validates format and creates user', () async {
-      // Rejects invalid email
-      expect(
-        () => service.signInWithEmailPassword(email: 'invalid', password: 'password123'),
+    test('restoreSession recovers authenticated user from Firebase currentUser and merges matching local UPI', () async {
+      await service.createAccountWithEmailPassword(
+        email: 'rohan@gmail.com',
+        password: 'password123',
+        displayName: 'Rohan Mehra',
+      );
+      await service.updateProfile(defaultUpiVpa: 'rohan@okaxis', preferredLanguage: 'hi');
+
+      // New AuthService instance sharing the same Firebase session + storage
+      final relaunched = AuthService(backend: backend, storage: storage);
+      addTearDown(relaunched.dispose);
+
+      final restoredState = await relaunched.restoreSession();
+      expect(restoredState.isAuthenticated, isTrue);
+      expect(restoredState.user?.uid, equals('fb_email_1'));
+      expect(restoredState.user?.displayName, equals('Rohan Mehra'));
+      expect(restoredState.user?.defaultUpiVpa, equals('rohan@okaxis'));
+      expect(restoredState.user?.preferredLanguage, equals('hi'));
+      expect(await relaunched.getIdToken(), equals('firebase-id-token-1'));
+    });
+
+    test('Create account & sign in with email verifies credentials and password reset works', () async {
+      await expectLater(
+        service.createAccountWithEmailPassword(email: 'bad', password: 'password123'),
+        throwsA(isA<FormatException>()),
+      );
+      await expectLater(
+        service.createAccountWithEmailPassword(email: 'test@example.com', password: '123'),
         throwsA(isA<FormatException>()),
       );
 
-      // Rejects short password (< 6 chars)
-      expect(
-        () => service.signInWithEmailPassword(email: 'test@example.com', password: '123'),
-        throwsA(isA<FormatException>()),
-      );
-
-      final user = await service.signInWithEmailPassword(
+      final created = await service.createAccountWithEmailPassword(
         email: 'diya.patel@gmail.com',
         password: 'securePass123',
         displayName: 'Diya Patel',
       );
+      expect(created.displayName, equals('Diya Patel'));
+      expect(created.email, equals('diya.patel@gmail.com'));
+      await service.signOut();
 
-      expect(user.displayName, equals('Diya Patel'));
-      expect(user.email, equals('diya.patel@gmail.com'));
+      // Wrong password fails
+      await expectLater(
+        service.signInWithEmailPassword(
+          email: 'diya.patel@gmail.com',
+          password: 'wrongPassword',
+        ),
+        throwsA(isA<AuthException>()),
+      );
+
+      // Correct password succeeds
+      final signedIn = await service.signInWithEmailPassword(
+        email: 'diya.patel@gmail.com',
+        password: 'securePass123',
+      );
+      expect(signedIn.uid, equals(created.uid));
       expect(service.currentState.isAuthenticated, isTrue);
+
+      // Password reset validates and delegates to Firebase
+      await service.sendPasswordResetEmail(email: 'Diya.Patel@gmail.com');
+      expect(backend.passwordResetEmailsSent, contains('diya.patel@gmail.com'));
     });
 
-    test('Sign in with Phone Number validates Indian mobile length and OTP', () async {
-      // Rejects short phone number
-      expect(
-        () => service.signInWithPhone(phoneNumber: '98765', otp: '123456'),
+    test('Phone OTP formats +91 numbers, sends OTP, rejects wrong SMS code, and verifies valid OTP', () async {
+      await expectLater(
+        service.sendPhoneOtp(phoneNumber: '98765'),
         throwsA(isA<FormatException>()),
       );
 
-      // Rejects invalid OTP length
-      expect(
-        () => service.signInWithPhone(phoneNumber: '9876543210', otp: '12'),
-        throwsA(isA<FormatException>()),
-      );
-
-      final user = await service.signInWithPhone(
+      final otpRequest = await service.sendPhoneOtp(
         phoneNumber: '9876543210',
-        otp: '123456',
         displayName: 'Kabir Verma',
       );
+      expect(otpRequest.isAutoVerified, isFalse);
+      expect(otpRequest.verificationId, equals('ver-id-91'));
+      expect(backend.lastPhoneRequested, equals('+919876543210'));
 
-      expect(user.displayName, equals('Kabir Verma'));
+      // Wrong OTP is rejected by Firebase backend
+      await expectLater(
+        service.verifyPhoneOtp(
+          verificationId: otpRequest.verificationId!,
+          otp: '123456',
+          displayName: 'Kabir Verma',
+        ),
+        throwsA(isA<AuthException>()),
+      );
+
+      // Valid OTP signs user in
+      final user = await service.verifyPhoneOtp(
+        verificationId: otpRequest.verificationId!,
+        otp: '654321',
+        displayName: 'Kabir Verma',
+      );
       expect(user.phoneNumber, equals('+919876543210'));
+      expect(user.displayName, equals('Kabir Verma'));
       expect(service.currentState.isAuthenticated, isTrue);
     });
 
-    test('Sign in with Google requires valid email and auto-derives name and UPI', () async {
-      expect(
-        () => service.signInWithGoogle(),
-        throwsA(isA<FormatException>()),
+    test('Phone OTP supports instant Android auto-verification callback', () async {
+      backend.autoVerifyNextPhone = true;
+      final res = await service.sendPhoneOtp(
+        phoneNumber: '+91 9876543210',
+        displayName: 'Auto User',
       );
-      expect(
-        () => service.signInWithGoogle(customEmail: 'invalid-email'),
-        throwsA(isA<FormatException>()),
-      );
-
-      final user = await service.signInWithGoogle(customEmail: 'supratik.sangram@gmail.com');
-      expect(user.displayName, equals('Supratik Sangram'));
-      expect(user.email, equals('supratik.sangram@gmail.com'));
-      expect(user.defaultUpiVpa, isNull);
+      expect(res.isAutoVerified, isTrue);
+      expect(res.autoVerifiedUser?.displayName, equals('Auto User'));
+      expect(service.currentState.isAuthenticated, isTrue);
     });
 
-    test('Update profile modifies display name, UPI VPA, and language', () async {
-      await service.signInWithGoogle(customEmail: 'aarav@gmail.com', customName: 'Aarav Sharma');
+    test('Google OAuth links to Firebase via GoogleAuthProvider credential and validates UPI', () async {
+      final account = _fakeGoogleAccount();
+
+      await expectLater(
+        service.completeGoogleOAuthSignIn(
+          account: account,
+          displayName: 'Supratik',
+          defaultUpiVpa: '',
+        ),
+        throwsA(isA<FormatException>()),
+      );
+
+      final user = await service.completeGoogleOAuthSignIn(
+        account: account,
+        displayName: 'Supratik S.',
+        defaultUpiVpa: 'supratik@okhdfcbank',
+      );
+      expect(user.uid, equals('fb_google_1'));
+      expect(user.displayName, equals('Supratik S.'));
+      expect(user.defaultUpiVpa, equals('supratik@okhdfcbank'));
+      expect(service.currentState.isAuthenticated, isTrue);
+
+      final missingTokenAccount = _fakeGoogleAccount(idToken: '');
+      await expectLater(
+        service.completeGoogleOAuthSignIn(
+          account: missingTokenAccount,
+          displayName: 'Supratik',
+          defaultUpiVpa: 'supratik@okhdfcbank',
+        ),
+        throwsA(isA<AuthException>()),
+      );
+    });
+
+    test('Update profile syncs name to Firebase backend and Sign out clears Firebase session & storage', () async {
+      await service.createAccountWithEmailPassword(
+        email: 'aarav@gmail.com',
+        password: 'password123',
+        displayName: 'Aarav Sharma',
+      );
 
       final updated = await service.updateProfile(
         displayName: 'Aarav S.',
         defaultUpiVpa: 'aarav@okaxis',
         preferredLanguage: 'hi',
       );
-
       expect(updated.displayName, equals('Aarav S.'));
-      expect(updated.defaultUpiVpa, equals('aarav@okaxis'));
-      expect(updated.preferredLanguage, equals('hi'));
-      expect(service.currentState.user?.displayName, equals('Aarav S.'));
-    });
-
-    test('deriveDisplayNameFromEmail formats dot, underscore, dash separated emails', () {
-      expect(service.deriveDisplayNameFromEmail('john.doe@gmail.com'), equals('John Doe'));
-      expect(service.deriveDisplayNameFromEmail('priya_sharma@gmail.com'), equals('Priya Sharma'));
-      expect(service.deriveDisplayNameFromEmail('rahul-patel@gmail.com'), equals('Rahul Patel'));
-      expect(service.deriveDisplayNameFromEmail('supratik@gmail.com'), equals('Supratik'));
-    });
-
-    test('Sign out resets state to Guest and clears storage', () async {
-      await service.signInWithGoogle(customEmail: 'test@gmail.com');
-      expect(service.currentState.isAuthenticated, isTrue);
+      expect(backend.currentUser?.displayName, equals('Aarav S.'));
 
       await service.signOut();
       expect(service.currentState.isGuest, isTrue);
-      expect(service.currentState.user, isNull);
-
-      final stored = await storage.loadStoredProfile();
-      expect(stored, isNull);
-    });
-
-    test('Restore session recovers stored profile on app relaunch', () async {
-      await service.signInWithGoogle(customEmail: 'rohan@gmail.com', customName: 'Rohan Mehra');
-
-      // Create a fresh service instance with the same storage
-      final newService = AuthService(storage: storage);
-      expect(newService.currentState.isGuest, isTrue);
-
-      final restoredState = await newService.restoreSession();
-      expect(restoredState.isAuthenticated, isTrue);
-      expect(restoredState.user?.displayName, equals('Rohan Mehra'));
-      newService.dispose();
+      expect(backend.currentUser, isNull);
+      expect(await service.getIdToken(), isNull);
+      expect(await storage.loadStoredProfile(), isNull);
     });
   });
 }
