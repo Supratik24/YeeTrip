@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/app_logger.dart';
 import '../../features/expenses/domain/expense_model.dart';
 import '../../features/expenses/domain/recurring_expense_model.dart';
 import '../local/app_database.dart';
@@ -61,7 +62,7 @@ class DriftRecurringExpenseRepository implements RecurringExpenseRepository {
       final decoded = jsonDecode(raw);
       if (decoded is List) {
         return decoded
-            .whereType<Map>()
+            .whereType<Map<dynamic, dynamic>>()
             .map(
               (m) => ExpenseSplitModel(
                 expenseId: '',
@@ -72,7 +73,9 @@ class DriftRecurringExpenseRepository implements RecurringExpenseRepository {
             .where((s) => s.travelerId.isNotEmpty)
             .toList();
       }
-    } catch (_) {}
+    } catch (e, st) {
+      AppLogger.logError('Failed to decode recurring expense splits', e, st);
+    }
     return const [];
   }
 
