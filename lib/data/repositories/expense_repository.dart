@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/app_logger.dart';
 import '../../features/expenses/domain/expense_comment_model.dart';
 import '../../features/expenses/domain/expense_model.dart';
 import '../local/app_database.dart';
@@ -100,7 +101,9 @@ class DriftExpenseRepository implements ExpenseRepository {
       if (decoded is List) {
         return normalizeTags(decoded.map((e) => e.toString()));
       }
-    } catch (_) {}
+    } catch (e, st) {
+      AppLogger.logError('Failed to decode expense tags JSON', e, st);
+    }
     return const [];
   }
 
