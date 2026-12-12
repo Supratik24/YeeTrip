@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/constants/categories.dart';
+import '../../core/sync/sync_models.dart';
 import '../../features/trips/domain/trip_model.dart';
 import '../local/app_database.dart' hide Traveler;
 
@@ -69,8 +70,13 @@ abstract class TripRepository {
 class DriftTripRepository implements TripRepository {
   final AppDatabase _db;
   final Uuid _uuid;
+  final SyncEntityMutationHook? _onTripMutated;
 
-  DriftTripRepository(this._db, [Uuid? uuid]) : _uuid = uuid ?? const Uuid();
+  DriftTripRepository(
+    this._db, [
+    Uuid? uuid,
+    this._onTripMutated,
+  ]) : _uuid = uuid ?? const Uuid();
 
   @override
   Future<List<TripWithDetails>> getTrips() async {
@@ -193,6 +199,12 @@ class DriftTripRepository implements TripRepository {
     // Foreign keys with cascade delete are configured, so deleting the trip
     // deletes its travelers, category allocations, expenses, splits, itinerary, and comments.
     await (_db.delete(_db.trips)..where((t) => t.id.equals(tripId))).go();
+    await _onTripMutated?.call(
+      tripId: tripId,
+      entityType: SyncEntityType.trip,
+      entityId: tripId,
+      isDelete: true,
+    );
   }
 
   @override
@@ -217,6 +229,15 @@ class DriftTripRepository implements TripRepository {
     });
     _db.notifyUpdates(
       {TableUpdate.onTable(_db.trips, kind: UpdateKind.update)},
+    );
+    await _onTripMutated?.call(
+      tripId: tripId,
+      entityType: SyncEntityType.categoryAllocation,
+      entityId: '${tripId}_allocations',
+      isDelete: false,
+      data: {
+        'categoryAllocations': Map<String, int>.from(allocations),
+      },
     );
   }
 
@@ -259,6 +280,38 @@ class DriftTripRepository implements TripRepository {
             : (endDate != null ? Value(endDate) : const Value.absent()),
       ),
     );
+    if (_onTripMutated != null) {
+      final updated = await (_db.select(_db.trips)
+            ..where((t) => t.id.equals(tripId)))
+          .getSingleOrNull();
+      if (updated != null) {
+        final allocRows = await (_db.select(_db.categoryAllocations)
+              ..where((c) => c.tripId.equals(tripId)))
+            .get();
+        await _onTripMutated(
+          tripId: tripId,
+          entityType: SyncEntityType.trip,
+          entityId: tripId,
+          isDelete: false,
+          data: {
+            'name': updated.name,
+            'totalBudgetPaise': updated.totalBudgetPaise,
+            'days': updated.days,
+            'currency': updated.currency,
+            'createdAt': updated.createdAt.toUtc().toIso8601String(),
+            if (updated.destination != null) 'destination': updated.destination,
+            'status': updated.status,
+            if (updated.startDate != null)
+              'startDate': updated.startDate!.toUtc().toIso8601String(),
+            if (updated.endDate != null)
+              'endDate': updated.endDate!.toUtc().toIso8601String(),
+            'categoryAllocations': {
+              for (final a in allocRows) a.category: a.percent,
+            },
+          },
+        );
+      }
+    }
   }
 
   @override
@@ -293,6 +346,19 @@ class DriftTripRepository implements TripRepository {
     _db.notifyUpdates(
       {TableUpdate.onTable(_db.trips, kind: UpdateKind.update)},
     );
+    await _onTripMutated?.call(
+      tripId: tripId,
+      entityType: SyncEntityType.traveler,
+      entityId: travelerId,
+      isDelete: false,
+      data: {
+        'name': name.trim(),
+        if (effectiveVpa != null && effectiveVpa.isNotEmpty)
+          'upiVpa': effectiveVpa,
+        if (effectivePhone != null && effectivePhone.isNotEmpty)
+          'phone': effectivePhone,
+      },
+    );
     return travelerId;
   }
 
@@ -324,6 +390,24 @@ class DriftTripRepository implements TripRepository {
     _db.notifyUpdates(
       {TableUpdate.onTable(_db.trips, kind: UpdateKind.update)},
     );
+    if (_onTripMutated != null) {
+      final row = await (_db.select(_db.travelers)
+            ..where((t) => t.id.equals(travelerId)))
+          .getSingleOrNull();
+      if (row != null) {
+        await _onTripMutated(
+          tripId: row.tripId,
+          entityType: SyncEntityType.traveler,
+          entityId: travelerId,
+          isDelete: false,
+          data: {
+            'name': row.name,
+            if (row.upiVpa != null) 'upiVpa': row.upiVpa,
+            if (row.phone != null) 'phone': row.phone,
+          },
+        );
+      }
+    }
   }
 
   @override
@@ -353,10 +437,24 @@ class DriftTripRepository implements TripRepository {
         'Cannot remove a traveler with logged expenses or split shares.',
       );
     }
+    final existing = _onTripMutated != null
+        ? await (_db.select(_db.travelers)
+              ..where((t) => t.id.equals(travelerId)))
+            .getSingleOrNull()
+        : null;
     await (_db.delete(_db.travelers)..where((t) => t.id.equals(travelerId))).go();
     _db.notifyUpdates(
       {TableUpdate.onTable(_db.trips, kind: UpdateKind.update)},
     );
+    if (existing != null) {
+      await _onTripMutated?.call(
+        tripId: existing.tripId,
+        entityType: SyncEntityType.traveler,
+        entityId: travelerId,
+        isDelete: true,
+        data: {'name': existing.name},
+      );
+    }
   }
 
   Future<TripWithDetails> _loadTripDetails(Trip row) async {
