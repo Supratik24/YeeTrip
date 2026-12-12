@@ -3,8 +3,10 @@ import 'package:drift/drift.dart';
 import '../../data/local/app_database.dart' hide Traveler;
 import '../../data/repositories/expense_repository.dart';
 import '../../features/trips/domain/trip_model.dart';
+import 'conflict_resolver.dart';
 import 'remote_sync_repository.dart';
 import 'sync_models.dart';
+import 'sync_plan_sync_helper.dart';
 
 /// SQLite persistence and hydration helpers for joined or synced trips.
 abstract final class SyncTripLoader {
@@ -69,6 +71,44 @@ abstract final class SyncTripLoader {
           tripId: tripId,
           expRecord: expRecord,
           lastSyncedSnapshotTimes: lastSyncedSnapshotTimes,
+        );
+      }
+
+      const resolver = ConflictResolver();
+      for (final r in snapshot.recurringRules) {
+        await SyncPlanSyncHelper.applyPlanEntity(
+          db: db,
+          resolver: resolver,
+          lastSyncedTimes: lastSyncedSnapshotTimes,
+          tripId: tripId,
+          change: r,
+        );
+      }
+      for (final c in snapshot.comments) {
+        await SyncPlanSyncHelper.applyPlanEntity(
+          db: db,
+          resolver: resolver,
+          lastSyncedTimes: lastSyncedSnapshotTimes,
+          tripId: tripId,
+          change: c,
+        );
+      }
+      for (final i in snapshot.itineraryItems) {
+        await SyncPlanSyncHelper.applyPlanEntity(
+          db: db,
+          resolver: resolver,
+          lastSyncedTimes: lastSyncedSnapshotTimes,
+          tripId: tripId,
+          change: i,
+        );
+      }
+      for (final p in snapshot.places) {
+        await SyncPlanSyncHelper.applyPlanEntity(
+          db: db,
+          resolver: resolver,
+          lastSyncedTimes: lastSyncedSnapshotTimes,
+          tripId: tripId,
+          change: p,
         );
       }
     });
