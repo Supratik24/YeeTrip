@@ -2,6 +2,7 @@ import '../../data/local/app_database.dart' hide Traveler;
 import '../../data/repositories/expense_repository.dart';
 import 'remote_sync_repository.dart';
 import 'sync_models.dart';
+import 'sync_plan_sync_helper.dart';
 
 /// Builds portable [RemoteTripSnapshot] instances from local SQLite rows.
 abstract final class SyncSnapshotBuilder {
@@ -92,11 +93,21 @@ abstract final class SyncSnapshotBuilder {
       );
     }
 
+    final plan = await SyncPlanSyncHelper.buildPlanRecords(
+      db: db,
+      tripId: tripId,
+      lastSyncedTimes: lastSyncedSnapshotTimes,
+    );
+
     return RemoteTripSnapshot(
       inviteCode: resolvedInviteCode ?? generateFallbackCode(tripRow.name),
       trip: tripRecord,
       travelers: travelerRecords,
       expenses: expenseRecords,
+      itineraryItems: plan.itineraryItems,
+      places: plan.places,
+      comments: plan.comments,
+      recurringRules: plan.recurringRules,
     );
   }
 
