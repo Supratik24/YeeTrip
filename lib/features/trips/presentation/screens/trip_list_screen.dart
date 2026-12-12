@@ -6,8 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/auth/auth_models.dart';
-import '../../../../core/auth/auth_providers.dart';
 import '../../../../core/money.dart';
 import '../../../../core/notifications/notification_providers.dart';
 import '../../../../core/notifications/notifications_sheet.dart';
@@ -15,7 +13,6 @@ import '../../../../core/theme_provider.dart';
 import '../../../../core/widgets/responsive_center.dart';
 import '../../../../core/widgets/traveler_avatar.dart';
 import '../../../../data/providers.dart';
-import '../../../auth/presentation/widgets/auth_modal.dart';
 import '../../../sync/presentation/widgets/join_trip_dialog.dart';
 import '../../domain/trip_model.dart';
 import '../../services/demo_data_seeder.dart';
@@ -64,32 +61,8 @@ class TripListScreen extends ConsumerWidget {
     }
   }
 
-  Future<void> _handlePlanTrip(BuildContext context, WidgetRef ref) async {
-    final auth = ref.read(authServiceProvider);
-    if (auth.currentState.isGuest) {
-      final user = await showModalBottomSheet<UserProfile>(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: Colors.transparent,
-        builder: (_) => const AuthModal(
-          reason: 'Sign in or create an account to plan a trip',
-        ),
-      );
-      if (user == null) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Sign-in is required to create a trip'),
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
-        return;
-      }
-    }
-    if (context.mounted) {
-      unawaited(context.push('/trips/new'));
-    }
+  void _handlePlanTrip(BuildContext context) {
+    unawaited(context.push('/trips/new'));
   }
 
   Future<void> _handleJoinTrip(BuildContext context, WidgetRef ref) async {
@@ -147,7 +120,7 @@ class TripListScreen extends ConsumerWidget {
       ),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('plan_trip_fab'),
-        onPressed: () => _handlePlanTrip(context, ref),
+        onPressed: () => _handlePlanTrip(context),
         icon: const Icon(Icons.add),
         label: const Text('Plan trip'),
       ),
@@ -207,7 +180,7 @@ class TripListScreen extends ConsumerWidget {
                         const SizedBox(height: 24),
                         FilledButton.icon(
                           key: const Key('plan_first_trip_btn'),
-                          onPressed: () => _handlePlanTrip(context, ref),
+                          onPressed: () => _handlePlanTrip(context),
                           icon: const Icon(Icons.add),
                           label: const Text('Plan your first trip'),
                         ),
