@@ -36,6 +36,9 @@ class SyncEngine {
   /// keeps serving fresh data without hitting SQLite needlessly.
   void Function(RemoteTripSnapshot snapshot)? onLiveSnapshotUpdated;
 
+  /// Optional callback fired when a trip leaves or unlinks its sync room.
+  void Function(String tripId)? onRoomLeft;
+
   SyncEngine({
     required this._db,
     required this._remoteSync,
@@ -137,6 +140,20 @@ class SyncEngine {
     final room = _rooms[tripId];
     if (room == null) return;
     _updateRoom(room.copyWith(wifiServerEnabled: enabled));
+  }
+
+  /// Disconnects/unjoins a local trip from its sync room without deleting local trip data.
+  Future<void> leaveRoom(String tripId) async {
+    await _ensureRoomsLoaded();
+    _rooms.remove(tripId);
+    final pending = _syncQueue.getItemsForTrip(tripId);
+    if (pending.isNotEmpty) {
+      _syncQueue.removeItems(pending.map((i) => i.id).toList());
+      await _persistQueue();
+    }
+    await _roomStorage.removeRoom(tripId);
+    onRoomLeft?.call(tripId);
+    _getController(tripId).add(null);
   }
 
   /// Builds a complete [RemoteTripSnapshot] from current SQLite rows for [tripId].
@@ -307,18 +324,42 @@ class SyncEngine {
     required SyncOperationType operation,
     required Map<String, dynamic> data,
   }) async {
+    await onLocalEntityRepositoryChange(
+      tripId: tripId,
+      entityType: SyncEntityType.expense,
+      entityId: expenseId,
+      isDelete: operation == SyncOperationType.delete,
+      data: data,
+    );
+  }
+
+  /// Called automatically by trip, traveler, budget, itinerary, place, comment,
+  /// and recurring repositories after SQLite commits.
+  Future<void> onLocalEntityRepositoryChange({
+    required String tripId,
+    required SyncEntityType entityType,
+    required String entityId,
+    required bool isDelete,
+    Map<String, dynamic>? data,
+  }) async {
+    if (entityType == SyncEntityType.trip && isDelete) {
+      await leaveRoom(tripId);
+      return;
+    }
+
     await _ensureRoomsLoaded();
     final room = _rooms[tripId];
     if (room == null) return;
 
-    recordLocalExpenseChange(
+    _enqueueEntityChange(
       tripId: tripId,
-      expenseId: expenseId,
-      operation: operation,
-      data: data,
+      entityType: entityType,
+      entityId: entityId,
+      operation:
+          isDelete ? SyncOperationType.delete : SyncOperationType.update,
+      data: data ?? const {},
     );
 
-    // Refresh Host Wi-Fi share cache immediately when available.
     if (_remoteSync is HybridRemoteSyncRepository) {
       final snap = await buildTripSnapshot(tripId, inviteCode: room.inviteCode);
       await _remoteSync.cacheSnapshot(snap);
@@ -330,21 +371,21 @@ class SyncEngine {
     }
   }
 
-  /// Enqueues an expense add/edit/delete mutation and saves queue cleanly.
-  void recordLocalExpenseChange({
+  void _enqueueEntityChange({
     required String tripId,
-    required String expenseId,
+    required SyncEntityType entityType,
+    required String entityId,
     required SyncOperationType operation,
     required Map<String, dynamic> data,
   }) {
     final nowUtc = DateTime.now().toUtc();
-    _lastSyncedSnapshotTimes[expenseId] = nowUtc;
+    _lastSyncedSnapshotTimes[entityId] = nowUtc;
     _syncQueue.enqueue(
       SyncQueueItem(
-        id: '${expenseId}_${nowUtc.microsecondsSinceEpoch}',
+        id: '${entityId}_${nowUtc.microsecondsSinceEpoch}',
         tripId: tripId,
-        entityType: SyncEntityType.expense,
-        entityId: expenseId,
+        entityType: entityType,
+        entityId: entityId,
         operation: operation,
         version: 1,
         updatedAt: nowUtc,
@@ -362,6 +403,22 @@ class SyncEngine {
     }
   }
 
+  /// Enqueues an expense add/edit/delete mutation and saves queue cleanly.
+  void recordLocalExpenseChange({
+    required String tripId,
+    required String expenseId,
+    required SyncOperationType operation,
+    required Map<String, dynamic> data,
+  }) {
+    _enqueueEntityChange(
+      tripId: tripId,
+      entityType: SyncEntityType.expense,
+      entityId: expenseId,
+      operation: operation,
+      data: data,
+    );
+  }
+
   /// Enqueues a traveler add/update mutation and saves queue cleanly.
   void recordLocalTravelerChange({
     required String tripId,
@@ -369,27 +426,12 @@ class SyncEngine {
     required SyncOperationType operation,
     required Map<String, dynamic> data,
   }) {
-    final nowUtc = DateTime.now().toUtc();
-    _syncQueue.enqueue(
-      SyncQueueItem(
-        id: '${travelerId}_${nowUtc.microsecondsSinceEpoch}',
-        tripId: tripId,
-        entityType: SyncEntityType.traveler,
-        entityId: travelerId,
-        operation: operation,
-        version: 1,
-        updatedAt: nowUtc,
-        payload: data,
-        createdAt: nowUtc,
-      ),
+    _enqueueEntityChange(
+      tripId: tripId,
+      entityType: SyncEntityType.traveler,
+      entityId: travelerId,
+      operation: operation,
+      data: data,
     );
-    unawaited(_persistQueue());
-
-    final room = _rooms[tripId];
-    if (room != null) {
-      _updateRoom(
-        room.copyWith(pendingChangesCount: _syncQueue.countForTrip(tripId)),
-      );
-    }
   }
 }
