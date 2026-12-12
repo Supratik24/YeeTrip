@@ -33,6 +33,42 @@ class FlutterLocalNotificationClient implements LocalNotificationClient {
   final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
   bool _initialized = false;
   bool _tzInitialized = false;
+  bool _checkedLaunchDetails = false;
+  void Function(String payload)? _onTapCallback;
+  String? _pendingLaunchPayload;
+
+  /// Registers a tap handler invoked when the user opens a local notification.
+  void setOnNotificationTap(void Function(String payload)? handler) {
+    _onTapCallback = handler;
+    final pending = _pendingLaunchPayload;
+    if (handler != null && pending != null) {
+      _pendingLaunchPayload = null;
+      handler(pending);
+    }
+  }
+
+  /// Exposed for unit testing notification payload routing logic.
+  @visibleForTesting
+  void handleNotificationPayload(String? rawPayload) {
+    final payload = normalizeRoutePayload(rawPayload);
+    if (payload == null) return;
+    final handler = _onTapCallback;
+    if (handler != null) {
+      handler(payload);
+    } else {
+      _pendingLaunchPayload = payload;
+    }
+  }
+
+  /// Validates that an OS notification payload targets an in-app trip route.
+  static String? normalizeRoutePayload(String? rawPayload) {
+    final trimmed = rawPayload?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    if (trimmed == '/' || trimmed.startsWith('/trips/')) {
+      return trimmed;
+    }
+    return null;
+  }
 
   static const String _channelId = 'yeetrip_reminders';
   static const String _channelName = 'Trip & Budget Reminders';
@@ -83,8 +119,20 @@ class FlutterLocalNotificationClient implements LocalNotificationClient {
     );
 
     try {
-      await _plugin.initialize(settings: initSettings);
+      await _plugin.initialize(
+        settings: initSettings,
+        onDidReceiveNotificationResponse: (NotificationResponse response) {
+          handleNotificationPayload(response.payload);
+        },
+      );
       _initialized = true;
+      if (!_checkedLaunchDetails) {
+        _checkedLaunchDetails = true;
+        final launchDetails = await _plugin.getNotificationAppLaunchDetails();
+        if (launchDetails?.didNotificationLaunchApp == true) {
+          handleNotificationPayload(launchDetails?.notificationResponse?.payload);
+        }
+      }
     } catch (e) {
       debugPrint('Notification initialization skipped/failed: $e');
     }
@@ -248,6 +296,18 @@ class TripNotificationService {
   }
 
   Future<bool> requestPermissions() => _client.requestPermissions();
+
+  /// Initializes the local notification plugin and forwards notification taps
+  /// containing an in-app trip route payload to [onRoute].
+  Future<void> initializeAndListenForTaps(
+    void Function(String route) onRoute,
+  ) async {
+    final client = _client;
+    if (client is FlutterLocalNotificationClient) {
+      client.setOnNotificationTap(onRoute);
+    }
+    await client.initialize();
+  }
 
   Future<void> sendInstantAlert({
     required String title,
