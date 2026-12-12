@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/providers.dart';
@@ -82,6 +84,11 @@ final syncEngineProvider = Provider<SyncEngine>((ref) {
   );
   final wifiServer = ref.read(localShareServerProvider);
   engine.onLiveSnapshotUpdated = wifiServer.updateLiveSnapshot;
+  engine.onRoomLeft = (tripId) {
+    if (wifiServer.activeTripId == tripId) {
+      unawaited(wifiServer.stop());
+    }
+  };
   return engine;
 });
 
