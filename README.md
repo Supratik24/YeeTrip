@@ -21,9 +21,9 @@ Everything below works offline out of the box using the local Drift SQLite datab
   - Naive Bayes description classifier (`SmartCategorizer`) runs 100% in pure Dart.
   - Default **On-Device OCR** uses Google ML Kit (`google_mlkit_text_recognition` for Latin & Devanagari on Android/iOS) paired with the pure Dart `ReceiptParser`. *(Not available on Web/Desktop platforms.)*
 - **Places, Maps & Itinerary**: Interactive `flutter_map` stops, day-wise itinerary planner, tile cache, and pin dropping.
-- **Guest Mode & Profile Migration**: Use the full app as a guest without signing in; `ProfileMigrationService` preserves local trips and links travelers when you later sign into an account.
-- **Same-Wi-Fi / Hotspot Peer Sync**: Share or join a trip directly on the same local network via `LocalShareServer` (`dart:io` HTTP server on `0.0.0.0`), QR code (`qr_flutter` / `mobile_scanner`), or clickable URL — secured per session with a random 24-char URL secret path, a 2 MB request body cap, and 30-minute inactivity auto-stop.
-- **Backups, Export, Reminders & Localization**: RFC 4180 CSV export, `.yeetrip` / `.json` trip backup & restore, scheduled local notifications, Android home-screen widget, Light/Dark Material 3 themes, in-app **English / हिन्दी (Hindi)** switcher, and an in-app Privacy Policy viewer ([`PRIVACY.md`](PRIVACY.md)).
+- **Guest Mode & Profile Migration**: Create and manage trips as a guest without signing in; `ProfileMigrationService` preserves local trips and links travelers when you later sign into an account.
+- **Same-Wi-Fi / Hotspot Peer Sync & Leave Sync**: Share or join a trip directly on the same local network via `LocalShareServer` (`dart:io` HTTP server on `0.0.0.0`), QR code (`qr_flutter` / `mobile_scanner`), or clickable URL — secured per session with a random 24-char URL secret path, a 2 MB request body cap, and 30-minute inactivity auto-stop. Syncs trips, budget allocations, travelers, expenses, itinerary items, places, comments, and recurring rules, with an option to leave/disconnect a room at any time.
+- **Backups, Export, Reminders & Localization**: RFC 4180 CSV export, `.yeetrip` / `.json` trip backup & restore (covering expenses, itinerary, places, photo metadata, comments, and recurring rules), due-on-launch local scheduled backups, scheduled local notifications with tap-to-trip routing, Android home-screen widget, Light/Dark Material 3 themes, in-app **English / हिन्दी (Hindi)** switcher, and an in-app Privacy Policy viewer ([`PRIVACY.md`](PRIVACY.md)).
 
 ### Optional External APIs (Work Without Firebase)
 
@@ -132,7 +132,7 @@ Skip this step if you only want local offline use + Same-Wi-Fi P2P sync. To enab
    This generates `lib/firebase_options.dart`, `android/app/google-services.json`, and `ios/Runner/GoogleService-Info.plist`. Also apply the Google Services Gradle plugin if required by your generated Android setup and pass `DefaultFirebaseOptions.currentPlatform` to `Firebase.initializeApp(...)` in [`lib/main.dart`](lib/main.dart).
 2. In **Firebase Console**:
    - **Authentication**: Enable **Email/Password**, **Phone** (for `+91` OTP; add your Android SHA-1/SHA-256 fingerprints), and **Google** (add SHA-1/SHA-256 and Web client configuration).
-   - **Realtime Database**: Create an RTDB instance matching `CLOUD_SYNC_URL` and deploy security rules restricting `yeetrip_rooms/$roomCode` read/write access to authenticated trip members (`members/$uid == true`).
+   - **Realtime Database**: Create an RTDB instance matching `CLOUD_SYNC_URL` and deploy the member-scoped rules from [`database.rules.json`](database.rules.json) (`firebase deploy --only database`) restricting `yeetrip_rooms/$roomCode` read/write access to authenticated trip members (`members/$uid == true`).
    - **Firebase AI Logic (Gemini Developer API)**: Enable Firebase AI Logic in your project.
    - **App Check**: Register your Android app with **Play Integrity** (release) and add debug tokens from Logcat when running debug builds (`AndroidDebugProvider`).
 
