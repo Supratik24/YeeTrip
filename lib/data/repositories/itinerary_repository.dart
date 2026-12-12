@@ -1,6 +1,8 @@
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/sync/sync_models.dart';
+import '../../core/sync/sync_plan_sync_helper.dart';
 import '../../features/itinerary/domain/itinerary_model.dart';
 import '../local/app_database.dart';
 
@@ -42,9 +44,13 @@ abstract class ItineraryRepository {
 class DriftItineraryRepository implements ItineraryRepository {
   final AppDatabase _db;
   final Uuid _uuid;
+  final SyncEntityMutationHook? _onItineraryMutated;
 
-  DriftItineraryRepository(this._db, [Uuid? uuid])
-      : _uuid = uuid ?? const Uuid();
+  DriftItineraryRepository(
+    this._db, [
+    Uuid? uuid,
+    this._onItineraryMutated,
+  ]) : _uuid = uuid ?? const Uuid();
 
   void _notifyTripUpdated() {
     _db.notifyUpdates(
@@ -125,7 +131,24 @@ class DriftItineraryRepository implements ItineraryRepository {
           ),
         );
     _notifyTripUpdated();
+    await _notifySync(id);
     return id;
+  }
+
+  Future<void> _notifySync(String itemId) async {
+    final hook = _onItineraryMutated;
+    if (hook == null) return;
+    final row = await (_db.select(_db.itineraryItems)
+          ..where((i) => i.id.equals(itemId)))
+        .getSingleOrNull();
+    if (row == null) return;
+    await hook(
+      tripId: row.tripId,
+      entityType: SyncEntityType.itineraryItem,
+      entityId: row.id,
+      isDelete: false,
+      data: SyncPlanSyncHelper.itineraryRowToMap(row),
+    );
   }
 
   @override
@@ -173,6 +196,7 @@ class DriftItineraryRepository implements ItineraryRepository {
       ),
     );
     _notifyTripUpdated();
+    await _notifySync(itemId);
   }
 
   @override
@@ -182,13 +206,27 @@ class DriftItineraryRepository implements ItineraryRepository {
       ItineraryItemsCompanion(isCompleted: Value(completed)),
     );
     _notifyTripUpdated();
+    await _notifySync(itemId);
   }
 
   @override
   Future<void> deleteItem(String itemId) async {
+    final existing = _onItineraryMutated != null
+        ? await (_db.select(_db.itineraryItems)
+              ..where((i) => i.id.equals(itemId)))
+            .getSingleOrNull()
+        : null;
     await (_db.delete(_db.itineraryItems)..where((i) => i.id.equals(itemId)))
         .go();
     _notifyTripUpdated();
+    if (existing != null) {
+      await _onItineraryMutated?.call(
+        tripId: existing.tripId,
+        entityType: SyncEntityType.itineraryItem,
+        entityId: itemId,
+        isDelete: true,
+      );
+    }
   }
 
   ItineraryItemModel _mapRow(ItineraryItem row) {
