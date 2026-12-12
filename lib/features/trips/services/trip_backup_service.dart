@@ -7,10 +7,14 @@ import 'package:uuid/uuid.dart';
 import '../../../core/constants/categories.dart';
 import '../../../data/local/app_database.dart' hide Traveler;
 import '../../../data/repositories/expense_repository.dart';
+import '../../expenses/domain/expense_comment_model.dart';
 import '../../expenses/domain/expense_model.dart';
+import '../../expenses/domain/recurring_expense_model.dart';
 import '../../gallery/domain/trip_photo_model.dart';
 import '../../itinerary/domain/itinerary_model.dart';
+import '../../places/domain/trip_place_model.dart';
 import '../domain/trip_model.dart';
+import 'trip_backup_extras_helper.dart';
 
 /// Service to handle JSON export, sharing, validation, and restoration for YeeTrip.
 class TripBackupService {
@@ -19,12 +23,15 @@ class TripBackupService {
 
   TripBackupService(this._db, [Uuid? uuid]) : _uuid = uuid ?? const Uuid();
 
-  /// Serializes a [trip], its [expenses], optional [itinerary], and optional [photos] to an offline portable JSON string.
+  /// Serializes a [trip], its [expenses], and optional plan/media sections to JSON.
   static String exportTripToJson({
     required TripWithDetails trip,
     required List<ExpenseWithSplits> expenses,
     List<ItineraryItemModel> itinerary = const [],
     List<TripPhotoModel> photos = const [],
+    List<TripPlaceModel> places = const [],
+    List<ExpenseCommentModel> comments = const [],
+    List<RecurringExpenseModel> recurringExpenses = const [],
   }) {
     final Map<String, dynamic> backupMap = {
       'version': 1,
@@ -108,6 +115,11 @@ class TripBackupService {
                   'createdAt': photo.createdAt.toUtc().toIso8601String(),
                 })
             .toList(),
+      ...TripBackupExtrasHelper.encodeExtras(
+        places: places,
+        comments: comments,
+        recurringExpenses: recurringExpenses,
+      ),
     };
 
     const encoder = JsonEncoder.withIndent('  ');
@@ -120,12 +132,18 @@ class TripBackupService {
     required List<ExpenseWithSplits> expenses,
     List<ItineraryItemModel> itinerary = const [],
     List<TripPhotoModel> photos = const [],
+    List<TripPlaceModel> places = const [],
+    List<ExpenseCommentModel> comments = const [],
+    List<RecurringExpenseModel> recurringExpenses = const [],
   }) async {
     final jsonContent = exportTripToJson(
       trip: trip,
       expenses: expenses,
       itinerary: itinerary,
       photos: photos,
+      places: places,
+      comments: comments,
+      recurringExpenses: recurringExpenses,
     );
     final sanitizedName = trip.name.replaceAll(RegExp(r'[^\w\s]+'), '_').trim();
     final fileName = 'yeetrip_${sanitizedName}_backup.json';
@@ -165,6 +183,7 @@ class TripBackupService {
     if (decoded is! Map<String, dynamic>) {
       throw const FormatException('Expected JSON object at root of backup');
     }
+    final decodedMap = decoded;
 
     // 1. Validate version and app signature
     final version = decoded['version'];
@@ -258,6 +277,7 @@ class TripBackupService {
     // 4. Validate expenses
     final rawExpenses = decoded['expenses'];
     final List<Map<String, dynamic>> parsedExpenses = [];
+    final Map<String, String> oldToNewExpenseId = {};
 
     if (rawExpenses is List) {
       for (final raw in rawExpenses) {
@@ -284,6 +304,10 @@ class TripBackupService {
         final List<ExpenseSplitModel> splits = [];
         int splitSum = 0;
         final newExpenseId = _uuid.v4();
+        final oldExpId = raw['id'] as String?;
+        if (oldExpId != null && oldExpId.isNotEmpty) {
+          oldToNewExpenseId[oldExpId] = newExpenseId;
+        }
 
         for (final s in rawSplits) {
           if (s is! Map<String, dynamic>) continue;
@@ -496,6 +520,17 @@ class TripBackupService {
               ),
             );
       }
+
+      // 5.6 Restore optional photos, places, comments, and recurring rules
+      await TripBackupExtrasHelper.restoreExtras(
+        db: _db,
+        uuid: _uuid,
+        newTripId: newTripId,
+        decoded: decodedMap,
+        oldToNewTravelerId: oldToNewTravelerId,
+        oldToNewExpenseId: oldToNewExpenseId,
+        fallbackNow: now,
+      );
     });
 
     return newTripId;
