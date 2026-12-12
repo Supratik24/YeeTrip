@@ -3,8 +3,18 @@ import 'dart:convert';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yeetrip/data/local/app_database.dart' hide Traveler;
+import 'package:yeetrip/data/repositories/expense_comment_repository.dart';
+import 'package:yeetrip/data/repositories/itinerary_repository.dart';
+import 'package:yeetrip/data/repositories/recurring_expense_repository.dart';
+import 'package:yeetrip/data/repositories/trip_photo_repository.dart';
+import 'package:yeetrip/data/repositories/trip_place_repository.dart';
 import 'package:yeetrip/data/repositories/trip_repository.dart';
+import 'package:yeetrip/features/expenses/domain/expense_comment_model.dart';
 import 'package:yeetrip/features/expenses/domain/expense_model.dart';
+import 'package:yeetrip/features/expenses/domain/recurring_expense_model.dart';
+import 'package:yeetrip/features/gallery/domain/trip_photo_model.dart';
+import 'package:yeetrip/features/itinerary/domain/itinerary_model.dart';
+import 'package:yeetrip/features/places/domain/trip_place_model.dart';
 import 'package:yeetrip/features/trips/domain/trip_model.dart';
 import 'package:yeetrip/features/trips/services/trip_backup_service.dart';
 
@@ -225,6 +235,107 @@ void main() {
         throwsA(
           predicate<FormatException>((e) => e.message.contains('splits sum')),
         ),
+      );
+    });
+
+    test('exports and restores photos, places, comments, and recurring rules cleanly',
+        () async {
+      final jsonStr = TripBackupService.exportTripToJson(
+        trip: testTrip,
+        expenses: testExpenses,
+        itinerary: [
+          ItineraryItemModel(
+            id: 'it-1',
+            tripId: 'original-trip-id',
+            dayNumber: 1,
+            title: 'Amer Fort Tour',
+            createdAt: DateTime.utc(2026, 10, 15, 11, 0),
+          ),
+        ],
+        photos: [
+          TripPhotoModel(
+            id: 'ph-1',
+            tripId: 'original-trip-id',
+            imagePath: '/docs/hawa_mahal.jpg',
+            caption: 'Sunset facade',
+            uploadedByName: 'Aarav',
+            createdAt: DateTime.utc(2026, 10, 15, 17, 0),
+          ),
+        ],
+        places: [
+          TripPlaceModel(
+            id: 'pl-1',
+            tripId: 'original-trip-id',
+            name: 'Hawa Mahal',
+            latitude: 26.9239,
+            longitude: 75.8267,
+            createdAt: DateTime.utc(2026, 10, 15, 12, 0),
+          ),
+        ],
+        comments: [
+          ExpenseCommentModel(
+            id: 'cm-1',
+            expenseId: 'e-1',
+            tripId: 'original-trip-id',
+            authorTravelerId: 't-2',
+            authorName: 'Diya',
+            body: 'Split looks fair',
+            createdAt: DateTime.utc(2026, 10, 16, 13, 0),
+          ),
+        ],
+        recurringExpenses: [
+          RecurringExpenseModel(
+            id: 'rc-1',
+            tripId: 'original-trip-id',
+            description: 'Bike Hire',
+            amountPaise: 50000,
+            category: 'Transport',
+            paidBy: 't-1',
+            splits: const [
+              ExpenseSplitModel(
+                expenseId: '',
+                travelerId: 't-1',
+                sharePaise: 25000,
+              ),
+              ExpenseSplitModel(
+                expenseId: '',
+                travelerId: 't-2',
+                sharePaise: 25000,
+              ),
+            ],
+            totalDays: 3,
+            startDate: DateTime.utc(2026, 10, 15),
+            createdAt: DateTime.utc(2026, 10, 15, 9, 0),
+          ),
+        ],
+      );
+
+      final restoredId = await backupService.restoreTripFromJson(jsonStr);
+      final restoredItinerary =
+          await DriftItineraryRepository(db).getItinerary(restoredId);
+      final restoredPhotos =
+          await DriftTripPhotoRepository(db).getPhotos(restoredId);
+      final restoredPlaces =
+          await DriftTripPlaceRepository(db).getPlaces(restoredId);
+      final restoredRules =
+          await DriftRecurringExpenseRepository(db).getRules(restoredId);
+
+      expect(restoredItinerary.single.title, equals('Amer Fort Tour'));
+      expect(restoredPhotos.single.caption, equals('Sunset facade'));
+      expect(restoredPlaces.single.name, equals('Hawa Mahal'));
+      expect(restoredRules.single.description, equals('Bike Hire'));
+
+      final loaded = await tripRepo.getTripById(restoredId);
+      final restoredExpense = (await (db.select(db.expenses)
+            ..where((e) => e.tripId.equals(restoredId)))
+          .get())
+          .first;
+      final restoredComments = await DriftExpenseCommentRepository(db)
+          .getCommentsForExpense(restoredExpense.id);
+      expect(restoredComments.single.body, equals('Split looks fair'));
+      expect(
+        loaded!.travelers.map((t) => t.id),
+        contains(restoredComments.single.authorTravelerId),
       );
     });
   });
