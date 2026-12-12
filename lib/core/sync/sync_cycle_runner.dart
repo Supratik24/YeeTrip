@@ -164,14 +164,13 @@ abstract final class SyncCycleRunner {
       String? inviteCode,
     }) buildTripSnapshot,
   }) async {
-    final remoteExpenseIds = remoteChanges
-        .where((c) => c.entityType == SyncEntityType.expense)
-        .map((c) => c.entityId)
-        .toSet();
-    final remoteTravelerIds = remoteChanges
-        .where((c) => c.entityType == SyncEntityType.traveler)
-        .map((c) => c.entityId)
-        .toSet();
+    final remoteIdsByType = <SyncEntityType, Set<String>>{
+      for (final type in SyncEntityType.values)
+        type: remoteChanges
+            .where((c) => c.entityType == type)
+            .map((c) => c.entityId)
+            .toSet(),
+    };
 
     final localSnap = await buildTripSnapshot(
       tripId,
@@ -180,41 +179,35 @@ abstract final class SyncCycleRunner {
     final missingQueue = <SyncQueueItem>[];
     final nowUtc = DateTime.now().toUtc();
 
-    for (final t in localSnap.travelers) {
-      if (!remoteTravelerIds.contains(t.entityId)) {
-        missingQueue.add(
-          SyncQueueItem(
-            id: 'backfill_${t.entityId}_${nowUtc.millisecondsSinceEpoch}',
-            tripId: tripId,
-            entityType: SyncEntityType.traveler,
-            entityId: t.entityId,
-            operation: SyncOperationType.create,
-            version: 1,
-            updatedAt: nowUtc,
-            payload: t.data,
-            createdAt: nowUtc,
-          ),
-        );
+    void addMissing(SyncEntityType type, List<SyncEntityRecord> records) {
+      final remoteIds = remoteIdsByType[type] ?? const <String>{};
+      for (final rec in records) {
+        if (!remoteIds.contains(rec.entityId) &&
+            !pendingDeletes.contains(rec.entityId)) {
+          missingQueue.add(
+            SyncQueueItem(
+              id: 'backfill_${rec.entityId}_${nowUtc.millisecondsSinceEpoch}',
+              tripId: tripId,
+              entityType: type,
+              entityId: rec.entityId,
+              operation: SyncOperationType.create,
+              version: 1,
+              updatedAt: nowUtc,
+              payload: rec.data,
+              createdAt: nowUtc,
+            ),
+          );
+        }
       }
     }
-    for (final e in localSnap.expenses) {
-      if (!remoteExpenseIds.contains(e.entityId) &&
-          !pendingDeletes.contains(e.entityId)) {
-        missingQueue.add(
-          SyncQueueItem(
-            id: 'backfill_${e.entityId}_${nowUtc.millisecondsSinceEpoch}',
-            tripId: tripId,
-            entityType: SyncEntityType.expense,
-            entityId: e.entityId,
-            operation: SyncOperationType.create,
-            version: 1,
-            updatedAt: nowUtc,
-            payload: e.data,
-            createdAt: nowUtc,
-          ),
-        );
-      }
-    }
+
+    addMissing(SyncEntityType.traveler, localSnap.travelers);
+    addMissing(SyncEntityType.expense, localSnap.expenses);
+    addMissing(SyncEntityType.itineraryItem, localSnap.itineraryItems);
+    addMissing(SyncEntityType.tripPlace, localSnap.places);
+    addMissing(SyncEntityType.expenseComment, localSnap.comments);
+    addMissing(SyncEntityType.recurringRule, localSnap.recurringRules);
+
     if (missingQueue.isEmpty) return 0;
 
     final extraPush = await remoteSync.pushChanges(
