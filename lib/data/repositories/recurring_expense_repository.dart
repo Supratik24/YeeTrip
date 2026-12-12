@@ -5,6 +5,8 @@ import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/app_logger.dart';
+import '../../core/sync/sync_models.dart';
+import '../../core/sync/sync_plan_sync_helper.dart';
 import '../../features/expenses/domain/expense_model.dart';
 import '../../features/expenses/domain/recurring_expense_model.dart';
 import '../local/app_database.dart';
@@ -39,11 +41,13 @@ class DriftRecurringExpenseRepository implements RecurringExpenseRepository {
   final AppDatabase _db;
   final Uuid _uuid;
   final ExpenseSyncHook? _onExpenseMutated;
+  final SyncEntityMutationHook? _onRecurringMutated;
 
   DriftRecurringExpenseRepository(
     this._db, [
     Uuid? uuid,
     this._onExpenseMutated,
+    this._onRecurringMutated,
   ]) : _uuid = uuid ?? const Uuid();
 
   static String encodeSplits(List<ExpenseSplitModel> splits) {
@@ -184,7 +188,24 @@ class DriftRecurringExpenseRepository implements RecurringExpenseRepository {
     }
 
     _notifyTripsChanged();
+    await _notifyRuleSync(ruleId);
     return ruleId;
+  }
+
+  Future<void> _notifyRuleSync(String ruleId) async {
+    final hook = _onRecurringMutated;
+    if (hook == null) return;
+    final row = await (_db.select(_db.recurringExpenses)
+          ..where((r) => r.id.equals(ruleId)))
+        .getSingleOrNull();
+    if (row == null) return;
+    await hook(
+      tripId: row.tripId,
+      entityType: SyncEntityType.recurringRule,
+      entityId: row.id,
+      isDelete: false,
+      data: SyncPlanSyncHelper.recurringRowToMap(row),
+    );
   }
 
   @override
@@ -321,6 +342,10 @@ class DriftRecurringExpenseRepository implements RecurringExpenseRepository {
       );
     }
 
+    if (created > 0) {
+      await _notifyRuleSync(rule.id);
+    }
+
     return created;
   }
 
@@ -328,12 +353,26 @@ class DriftRecurringExpenseRepository implements RecurringExpenseRepository {
   Future<void> setRuleActive(String ruleId, bool isActive) async {
     await (_db.update(_db.recurringExpenses)..where((r) => r.id.equals(ruleId)))
         .write(RecurringExpensesCompanion(isActive: Value(isActive)));
+    await _notifyRuleSync(ruleId);
   }
 
   @override
   Future<void> deleteRule(String ruleId) async {
+    final existing = _onRecurringMutated != null
+        ? await (_db.select(_db.recurringExpenses)
+              ..where((r) => r.id.equals(ruleId)))
+            .getSingleOrNull()
+        : null;
     await (_db.delete(_db.recurringExpenses)..where((r) => r.id.equals(ruleId)))
         .go();
     _notifyTripsChanged();
+    if (existing != null) {
+      await _onRecurringMutated?.call(
+        tripId: existing.tripId,
+        entityType: SyncEntityType.recurringRule,
+        entityId: ruleId,
+        isDelete: true,
+      );
+    }
   }
 }
