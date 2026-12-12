@@ -48,7 +48,7 @@ class SettingsScheduledBackupCard extends ConsumerWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              'Auto-saves rolling .yeetrip.json archives on your cadence and lets you send snapshots straight to Google Drive or iCloud Files.',
+              'Auto-saves rolling .yeetrip.json archives to your local vault when due; tap Send to Drive to share to Google Drive or iCloud Files.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colorScheme.onSurfaceVariant,
               ),
