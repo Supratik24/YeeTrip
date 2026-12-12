@@ -9,12 +9,20 @@ class RemoteTripSnapshot {
   final SyncEntityRecord trip;
   final List<SyncEntityRecord> travelers;
   final List<SyncEntityRecord> expenses;
+  final List<SyncEntityRecord> itineraryItems;
+  final List<SyncEntityRecord> places;
+  final List<SyncEntityRecord> comments;
+  final List<SyncEntityRecord> recurringRules;
 
   const RemoteTripSnapshot({
     required this.inviteCode,
     required this.trip,
     required this.travelers,
     required this.expenses,
+    this.itineraryItems = const [],
+    this.places = const [],
+    this.comments = const [],
+    this.recurringRules = const [],
   });
 }
 
@@ -30,6 +38,10 @@ abstract class RemoteSyncRepository {
     required SyncEntityRecord initialTripRecord,
     required List<SyncEntityRecord> initialTravelers,
     List<SyncEntityRecord> initialExpenses = const [],
+    List<SyncEntityRecord> initialItineraryItems = const [],
+    List<SyncEntityRecord> initialPlaces = const [],
+    List<SyncEntityRecord> initialComments = const [],
+    List<SyncEntityRecord> initialRecurringRules = const [],
   });
 
   Future<RemoteTripSnapshot?> fetchTripByInviteCode(String inviteCode);
@@ -85,6 +97,10 @@ class MockRemoteSyncServer implements RemoteSyncRepository {
     required SyncEntityRecord initialTripRecord,
     required List<SyncEntityRecord> initialTravelers,
     List<SyncEntityRecord> initialExpenses = const [],
+    List<SyncEntityRecord> initialItineraryItems = const [],
+    List<SyncEntityRecord> initialPlaces = const [],
+    List<SyncEntityRecord> initialComments = const [],
+    List<SyncEntityRecord> initialRecurringRules = const [],
   }) async {
     if (!_isOnline) {
       throw Exception('Cannot create cloud room: device is offline');
@@ -112,6 +128,18 @@ class MockRemoteSyncServer implements RemoteSyncRepository {
     for (final e in initialExpenses) {
       room.expenses[e.entityId] = e;
     }
+    for (final i in initialItineraryItems) {
+      room.itineraryItems[i.entityId] = i;
+    }
+    for (final p in initialPlaces) {
+      room.places[p.entityId] = p;
+    }
+    for (final c in initialComments) {
+      room.comments[c.entityId] = c;
+    }
+    for (final r in initialRecurringRules) {
+      room.recurringRules[r.entityId] = r;
+    }
 
     _roomsByCode[code] = room;
     _codeByTripId[tripId] = code;
@@ -134,7 +162,42 @@ class MockRemoteSyncServer implements RemoteSyncRepository {
       trip: room.tripRecord,
       travelers: room.travelers.values.where((t) => !t.isDeleted).toList(),
       expenses: room.expenses.values.where((e) => !e.isDeleted).toList(),
+      itineraryItems:
+          room.itineraryItems.values.where((i) => !i.isDeleted).toList(),
+      places: room.places.values.where((p) => !p.isDeleted).toList(),
+      comments: room.comments.values.where((c) => !c.isDeleted).toList(),
+      recurringRules:
+          room.recurringRules.values.where((r) => !r.isDeleted).toList(),
     );
+  }
+
+  bool _applyEntityToMap(
+    Map<String, SyncEntityRecord> store,
+    SyncQueueItem item,
+    SyncEntityRecord incomingRecord,
+  ) {
+    final existing = store[item.entityId];
+    if (existing == null) {
+      store[item.entityId] = incomingRecord;
+      return true;
+    }
+    if (item.operation == SyncOperationType.delete) {
+      store[item.entityId] = existing.copyWith(
+        isDeleted: true,
+        version: existing.version + 1,
+        updatedAt: item.updatedAt,
+      );
+      return true;
+    }
+    final winner = _resolver.resolveWinner(
+      local: existing,
+      remote: incomingRecord,
+    );
+    if (winner == ConflictWinner.remote) {
+      store[item.entityId] = incomingRecord;
+      return true;
+    }
+    return false;
   }
 
   @override
@@ -186,55 +249,75 @@ class MockRemoteSyncServer implements RemoteSyncRepository {
           break;
 
         case SyncEntityType.traveler:
-          final existing = room.travelers[item.entityId];
-          if (existing == null) {
-            room.travelers[item.entityId] = incomingRecord;
+          if (_applyEntityToMap(room.travelers, item, incomingRecord)) {
             applied++;
           } else {
-            final winner = _resolver.resolveWinner(
-              local: existing,
-              remote: incomingRecord,
-            );
-            if (winner == ConflictWinner.remote) {
-              room.travelers[item.entityId] = incomingRecord;
-              applied++;
-            } else {
-              conflicts++;
-            }
+            conflicts++;
           }
           break;
 
         case SyncEntityType.expense:
-          final existing = room.expenses[item.entityId];
-          if (existing == null) {
-            room.expenses[item.entityId] = incomingRecord;
+          if (_applyEntityToMap(room.expenses, item, incomingRecord)) {
             applied++;
           } else {
-            if (item.operation == SyncOperationType.delete) {
-              room.expenses[item.entityId] = existing.copyWith(
-                isDeleted: true,
-                version: existing.version + 1,
-                updatedAt: item.updatedAt,
-              );
-              applied++;
-            } else {
-              final winner = _resolver.resolveWinner(
-                local: existing,
-                remote: incomingRecord,
-              );
-              if (winner == ConflictWinner.remote) {
-                room.expenses[item.entityId] = incomingRecord;
-                applied++;
-              } else {
-                conflicts++;
-              }
-            }
+            conflicts++;
           }
           break;
 
         case SyncEntityType.categoryAllocation:
-          // Handled within tripRecord
-          applied++;
+          final allocs = item.payload['categoryAllocations'];
+          if (allocs is Map) {
+            final winner = _resolver.resolveWinner(
+              local: room.tripRecord,
+              remote: incomingRecord,
+            );
+            if (winner == ConflictWinner.remote) {
+              room.tripRecord = room.tripRecord.copyWith(
+                updatedAt: item.updatedAt,
+                data: {
+                  ...room.tripRecord.data,
+                  'categoryAllocations': Map<String, dynamic>.from(allocs),
+                },
+              );
+              applied++;
+            } else {
+              conflicts++;
+            }
+          } else {
+            applied++;
+          }
+          break;
+
+        case SyncEntityType.itineraryItem:
+          if (_applyEntityToMap(room.itineraryItems, item, incomingRecord)) {
+            applied++;
+          } else {
+            conflicts++;
+          }
+          break;
+
+        case SyncEntityType.tripPlace:
+          if (_applyEntityToMap(room.places, item, incomingRecord)) {
+            applied++;
+          } else {
+            conflicts++;
+          }
+          break;
+
+        case SyncEntityType.expenseComment:
+          if (_applyEntityToMap(room.comments, item, incomingRecord)) {
+            applied++;
+          } else {
+            conflicts++;
+          }
+          break;
+
+        case SyncEntityType.recurringRule:
+          if (_applyEntityToMap(room.recurringRules, item, incomingRecord)) {
+            applied++;
+          } else {
+            conflicts++;
+          }
           break;
       }
     }
@@ -263,22 +346,23 @@ class MockRemoteSyncServer implements RemoteSyncRepository {
 
     final List<SyncEntityRecord> changes = [];
 
-    // Trip check
     if (since == null || !room.tripRecord.updatedAt.isBefore(since)) {
       changes.add(room.tripRecord);
     }
 
-    // Travelers
-    for (final t in room.travelers.values) {
-      if (since == null || !t.updatedAt.isBefore(since)) {
-        changes.add(t);
-      }
-    }
-
-    // Expenses
-    for (final e in room.expenses.values) {
-      if (since == null || !e.updatedAt.isBefore(since)) {
-        changes.add(e);
+    final collections = [
+      room.travelers.values,
+      room.expenses.values,
+      room.itineraryItems.values,
+      room.places.values,
+      room.comments.values,
+      room.recurringRules.values,
+    ];
+    for (final col in collections) {
+      for (final rec in col) {
+        if (since == null || !rec.updatedAt.isBefore(since)) {
+          changes.add(rec);
+        }
       }
     }
 
@@ -292,6 +376,10 @@ class _MockCloudRoom {
   SyncEntityRecord tripRecord;
   final Map<String, SyncEntityRecord> travelers = {};
   final Map<String, SyncEntityRecord> expenses = {};
+  final Map<String, SyncEntityRecord> itineraryItems = {};
+  final Map<String, SyncEntityRecord> places = {};
+  final Map<String, SyncEntityRecord> comments = {};
+  final Map<String, SyncEntityRecord> recurringRules = {};
 
   _MockCloudRoom({
     required this.inviteCode,
