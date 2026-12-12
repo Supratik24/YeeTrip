@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yeetrip/core/notifications/notification_models.dart';
 import 'package:yeetrip/core/notifications/notification_rule_engine.dart';
+import 'package:yeetrip/core/notifications/notification_service.dart';
 import 'package:yeetrip/features/expenses/domain/expense_model.dart';
 import 'package:yeetrip/features/itinerary/domain/itinerary_model.dart';
 import 'package:yeetrip/features/trips/domain/trip_model.dart';
@@ -137,6 +138,40 @@ void main() {
         now: now,
       );
       expect(muted, isEmpty);
+    });
+  });
+
+  group('FlutterLocalNotificationClient payload routing', () {
+    test('normalizes valid trip routes and flushes buffered launch payload on registration',
+        () {
+      expect(
+        FlutterLocalNotificationClient.normalizeRoutePayload('/trips/t-1'),
+        equals('/trips/t-1'),
+      );
+      expect(
+        FlutterLocalNotificationClient.normalizeRoutePayload(
+          ' /trips/t-1/itinerary ',
+        ),
+        equals('/trips/t-1/itinerary'),
+      );
+      expect(
+        FlutterLocalNotificationClient.normalizeRoutePayload('https://evil.com'),
+        isNull,
+      );
+      expect(
+        FlutterLocalNotificationClient.normalizeRoutePayload('  '),
+        isNull,
+      );
+
+      final client = FlutterLocalNotificationClient();
+      client.handleNotificationPayload('/trips/t-9/itinerary');
+
+      String? routed;
+      client.setOnNotificationTap((route) => routed = route);
+      expect(routed, equals('/trips/t-9/itinerary'));
+
+      client.handleNotificationPayload('/trips/t-9');
+      expect(routed, equals('/trips/t-9'));
     });
   });
 }
