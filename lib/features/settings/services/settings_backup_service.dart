@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../data/providers.dart';
+import '../../expenses/domain/expense_comment_model.dart';
 import '../../expenses/domain/expense_model.dart';
 import '../../trips/domain/trip_model.dart';
 import '../../trips/services/trip_backup_service.dart';
@@ -47,11 +48,23 @@ abstract final class SettingsBackupService {
           await ref.read(itineraryRepositoryProvider).getItinerary(trip.id);
       final photos =
           await ref.read(tripPhotoRepositoryProvider).getPhotos(trip.id);
+      final places =
+          await ref.read(tripPlaceRepositoryProvider).getPlaces(trip.id);
+      final recurringExpenses =
+          await ref.read(recurringExpenseRepositoryProvider).getRules(trip.id);
+      final commentRepo = ref.read(expenseCommentRepositoryProvider);
+      final comments = <ExpenseCommentModel>[];
+      for (final exp in expenses) {
+        comments.addAll(await commentRepo.getCommentsForExpense(exp.id));
+      }
       await TripBackupService.exportAndShareBackup(
         trip: trip,
         expenses: expenses,
         itinerary: itinerary,
         photos: photos,
+        places: places,
+        comments: comments,
+        recurringExpenses: recurringExpenses,
       );
     } catch (e) {
       if (context.mounted) {
