@@ -153,6 +153,40 @@ class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
     }
   }
 
+  Future<void> _handleLeaveRoom() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Leave sync room?'),
+        content: const Text(
+          'Your local trip and expenses stay on this device, but automatic cloud and Wi-Fi syncing for this trip will stop.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Disconnect'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final wifiServer = ref.read(localShareServerProvider);
+    if (wifiServer.isRunning && wifiServer.activeTripId == widget.trip.id) {
+      await wifiServer.stop();
+    }
+    await ref.read(syncEngineProvider).leaveRoom(widget.trip.id);
+    if (mounted) {
+      setState(() {
+        _syncMessage = 'Disconnected from sync room.';
+      });
+    }
+  }
+
   Future<void> _toggleWifiShare(
     bool enable,
     RemoteTripSnapshot snapshot,
@@ -750,6 +784,23 @@ class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
                         )
                       : const Icon(Icons.sync),
                   label: const Text('Sync Now'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: TextButton.icon(
+                  key: const Key('leave_sync_room_btn'),
+                  onPressed: _isSyncing ? null : _handleLeaveRoom,
+                  icon: Icon(
+                    Icons.link_off_rounded,
+                    size: 18,
+                    color: theme.colorScheme.error,
+                  ),
+                  label: Text(
+                    'Leave / Disconnect Sync',
+                    style: TextStyle(color: theme.colorScheme.error),
+                  ),
                 ),
               ),
             ],
