@@ -56,6 +56,10 @@ abstract final class SyncJoinHelper {
           trip: snapshot.trip,
           travelers: snapshot.travelers,
           expenses: snapshot.expenses,
+          itineraryItems: snapshot.itineraryItems,
+          places: snapshot.places,
+          comments: snapshot.comments,
+          recurringRules: snapshot.recurringRules,
         );
         await remoteSync.cacheSnapshot(fullSnap);
         if (remoteSync.hasCloudBackend && remoteSync.isOnline) {
@@ -65,6 +69,10 @@ abstract final class SyncJoinHelper {
             initialTripRecord: snapshot.trip,
             initialTravelers: snapshot.travelers,
             initialExpenses: snapshot.expenses,
+            initialItineraryItems: snapshot.itineraryItems,
+            initialPlaces: snapshot.places,
+            initialComments: snapshot.comments,
+            initialRecurringRules: snapshot.recurringRules,
           );
           updateRoom(existingRoom);
           unawaited(syncTrip(tripId));
@@ -81,6 +89,10 @@ abstract final class SyncJoinHelper {
       initialTripRecord: snapshot.trip,
       initialTravelers: snapshot.travelers,
       initialExpenses: snapshot.expenses,
+      initialItineraryItems: snapshot.itineraryItems,
+      initialPlaces: snapshot.places,
+      initialComments: snapshot.comments,
+      initialRecurringRules: snapshot.recurringRules,
     );
 
     final room = TripSyncRoom(
