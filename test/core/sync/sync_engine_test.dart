@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:drift/drift.dart';
+import 'dart:async';
+
+import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yeetrip/core/sync/local_share_server.dart';
@@ -11,7 +13,11 @@ import 'package:yeetrip/core/sync/sync_engine.dart';
 import 'package:yeetrip/core/sync/sync_models.dart';
 import 'package:yeetrip/core/sync/sync_room_storage.dart';
 import 'package:yeetrip/data/local/app_database.dart';
+import 'package:yeetrip/data/repositories/expense_comment_repository.dart';
 import 'package:yeetrip/data/repositories/expense_repository.dart';
+import 'package:yeetrip/data/repositories/itinerary_repository.dart';
+import 'package:yeetrip/data/repositories/recurring_expense_repository.dart';
+import 'package:yeetrip/data/repositories/trip_place_repository.dart';
 import 'package:yeetrip/data/repositories/trip_repository.dart';
 import 'package:yeetrip/features/expenses/domain/expense_model.dart';
 
@@ -462,6 +468,179 @@ void main() {
       expect(code, isNotEmpty);
       expect(capturedAuthQuery, equals('firebase-live-jwt'));
       expect(capturedRoomBody?['members'], equals({'uid-host-123': true}));
+    });
+
+    test('repository hooks sync trip edits, allocations, itinerary, places, comments, and recurring rules and leaveRoom disconnects',
+        () async {
+      final wiredTripRepoA = DriftTripRepository(
+        dbA,
+        null,
+        engineA.onLocalEntityRepositoryChange,
+      );
+      final wiredExpenseRepoA = DriftExpenseRepository(
+        dbA,
+        null,
+        ({
+          required String tripId,
+          required String expenseId,
+          required bool isDelete,
+          Map<String, dynamic>? data,
+        }) {
+          unawaited(
+            engineA.onLocalExpenseRepositoryChange(
+              tripId: tripId,
+              expenseId: expenseId,
+              operation:
+                  isDelete ? SyncOperationType.delete : SyncOperationType.update,
+              data: data ?? const {},
+            ),
+          );
+        },
+      );
+      final wiredItineraryRepoA = DriftItineraryRepository(
+        dbA,
+        null,
+        engineA.onLocalEntityRepositoryChange,
+      );
+      final wiredPlaceRepoA = DriftTripPlaceRepository(
+        dbA,
+        null,
+        engineA.onLocalEntityRepositoryChange,
+      );
+      final wiredCommentRepoA = DriftExpenseCommentRepository(
+        dbA,
+        null,
+        engineA.onLocalEntityRepositoryChange,
+      );
+      final wiredRecurringRepoA = DriftRecurringExpenseRepository(
+        dbA,
+        null,
+        null,
+        engineA.onLocalEntityRepositoryChange,
+      );
+
+      final tripId = await wiredTripRepoA.createTrip(
+        name: 'Coorg Mist',
+        totalBudgetPaise: 2000000,
+        days: 3,
+        travelerNames: const ['Aarav', 'Diya'],
+      );
+      final room = await engineA.shareTrip(tripId);
+      await engineB.joinTripByCode(room.inviteCode);
+
+      final tripA = (await wiredTripRepoA.getTripById(tripId))!;
+      final aarav = tripA.travelers.firstWhere((t) => t.name == 'Aarav');
+      final diya = tripA.travelers.firstWhere((t) => t.name == 'Diya');
+
+      await wiredTripRepoA.updateTripDetails(
+        tripId: tripId,
+        name: 'Coorg Coffee Escape',
+        totalBudgetPaise: 2500000,
+        days: 4,
+      );
+      await wiredTripRepoA.updateCategoryAllocations(tripId, const {
+        'Stay': 45,
+        'Food': 25,
+        'Transport': 15,
+        'Activities': 5,
+        'Shopping': 5,
+        'Buffer': 5,
+      });
+      await wiredTripRepoA.addTraveler(tripId: tripId, name: 'Kabir');
+      await wiredItineraryRepoA.addItem(
+        tripId: tripId,
+        dayNumber: 1,
+        title: 'Abbey Falls Visit',
+        location: 'Madikeri',
+      );
+      await wiredPlaceRepoA.addPlace(
+        tripId: tripId,
+        name: 'Raja Seat',
+        latitude: 12.4184,
+        longitude: 75.7382,
+      );
+      final expId = await wiredExpenseRepoA.addExpense(
+        tripId: tripId,
+        description: 'Estate Homestay',
+        amountPaise: 400000,
+        category: 'Stay',
+        paidBy: aarav.id,
+        createdAt: DateTime(2026, 12, 10),
+        splits: [
+          ExpenseSplitModel(
+            expenseId: '',
+            travelerId: aarav.id,
+            sharePaise: 200000,
+          ),
+          ExpenseSplitModel(
+            expenseId: '',
+            travelerId: diya.id,
+            sharePaise: 200000,
+          ),
+        ],
+      );
+      await wiredCommentRepoA.addComment(
+        expenseId: expId,
+        tripId: tripId,
+        authorName: 'Diya',
+        body: 'Includes breakfast!',
+      );
+      await wiredRecurringRepoA.createRuleAndLogDue(
+        tripId: tripId,
+        description: 'Scooter Rental',
+        amountPaise: 60000,
+        category: 'Transport',
+        paidBy: aarav.id,
+        splits: [
+          ExpenseSplitModel(
+            expenseId: '',
+            travelerId: aarav.id,
+            sharePaise: 30000,
+          ),
+          ExpenseSplitModel(
+            expenseId: '',
+            travelerId: diya.id,
+            sharePaise: 30000,
+          ),
+        ],
+        totalDays: 3,
+        startDate: DateTime(2026, 12, 10),
+      );
+
+      await engineA.syncTrip(tripId);
+      final reportB = await engineB.syncTrip(tripId);
+      expect(reportB.success, isTrue);
+
+      final tripBRepo = DriftTripRepository(dbB);
+      final tripB = await tripBRepo.getTripById(tripId);
+      expect(tripB, isNotNull);
+      expect(tripB!.name, equals('Coorg Coffee Escape'));
+      expect(tripB.totalBudgetPaise, equals(2500000));
+      expect(tripB.categoryAllocations['Stay'], equals(45));
+      expect(tripB.travelers.map((t) => t.name), contains('Kabir'));
+
+      final itineraryB = await DriftItineraryRepository(dbB).getItinerary(tripId);
+      expect(itineraryB.map((i) => i.title), contains('Abbey Falls Visit'));
+
+      final placesB = await DriftTripPlaceRepository(dbB).getPlaces(tripId);
+      expect(placesB.map((p) => p.name), contains('Raja Seat'));
+
+      final commentsB =
+          await DriftExpenseCommentRepository(dbB).getCommentsForExpense(expId);
+      expect(commentsB.map((c) => c.body), contains('Includes breakfast!'));
+
+      final recurringB =
+          await DriftRecurringExpenseRepository(dbB).getRules(tripId);
+      expect(recurringB.map((r) => r.description), contains('Scooter Rental'));
+
+      var leftNotified = false;
+      engineB.onRoomLeft = (id) {
+        if (id == tripId) leftNotified = true;
+      };
+      await engineB.leaveRoom(tripId);
+      expect(leftNotified, isTrue);
+      expect(engineB.getSyncRoom(tripId), isNull);
+      expect(await tripBRepo.getTripById(tripId), isNotNull);
     });
   });
 }
