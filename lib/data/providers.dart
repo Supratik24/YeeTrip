@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/sync/sync_models.dart';
@@ -27,10 +29,12 @@ final databaseProvider = Provider<AppDatabase>((ref) {
   return db;
 });
 
-/// TripRepository provider.
+/// TripRepository provider wired into [SyncEngine] for trip edits,
+/// category budget allocations, travelers, and deletions.
 final tripRepositoryProvider = Provider<TripRepository>((ref) {
   final db = ref.watch(databaseProvider);
-  return DriftTripRepository(db);
+  final engine = ref.watch(syncEngineProvider);
+  return DriftTripRepository(db, null, engine.onLocalEntityRepositoryChange);
 });
 
 /// ExpenseRepository provider wired cleanly into [SyncEngine] so local adds,
@@ -47,28 +51,36 @@ final expenseRepositoryProvider = Provider<ExpenseRepository>((ref) {
       required bool isDelete,
       Map<String, dynamic>? data,
     }) {
-      engine.onLocalExpenseRepositoryChange(
-        tripId: tripId,
-        expenseId: expenseId,
-        operation:
-            isDelete ? SyncOperationType.delete : SyncOperationType.update,
-        data: data ?? const {},
+      unawaited(
+        engine.onLocalExpenseRepositoryChange(
+          tripId: tripId,
+          expenseId: expenseId,
+          operation:
+              isDelete ? SyncOperationType.delete : SyncOperationType.update,
+          data: data ?? const {},
+        ),
       );
     },
   );
 });
 
-/// ItineraryRepository provider.
+/// ItineraryRepository provider wired into [SyncEngine].
 final itineraryRepositoryProvider = Provider<ItineraryRepository>((ref) {
   final db = ref.watch(databaseProvider);
-  return DriftItineraryRepository(db);
+  final engine = ref.watch(syncEngineProvider);
+  return DriftItineraryRepository(db, null, engine.onLocalEntityRepositoryChange);
 });
 
-/// ExpenseCommentRepository provider.
+/// ExpenseCommentRepository provider wired into [SyncEngine].
 final expenseCommentRepositoryProvider =
     Provider<ExpenseCommentRepository>((ref) {
   final db = ref.watch(databaseProvider);
-  return DriftExpenseCommentRepository(db);
+  final engine = ref.watch(syncEngineProvider);
+  return DriftExpenseCommentRepository(
+    db,
+    null,
+    engine.onLocalEntityRepositoryChange,
+  );
 });
 
 /// TripPhotoRepository provider.
@@ -77,7 +89,7 @@ final tripPhotoRepositoryProvider = Provider<TripPhotoRepository>((ref) {
   return DriftTripPhotoRepository(db);
 });
 
-/// RecurringExpenseRepository provider.
+/// RecurringExpenseRepository provider wired into [SyncEngine].
 final recurringExpenseRepositoryProvider =
     Provider<RecurringExpenseRepository>((ref) {
   final db = ref.watch(databaseProvider);
@@ -91,21 +103,25 @@ final recurringExpenseRepositoryProvider =
       required bool isDelete,
       Map<String, dynamic>? data,
     }) {
-      engine.onLocalExpenseRepositoryChange(
-        tripId: tripId,
-        expenseId: expenseId,
-        operation:
-            isDelete ? SyncOperationType.delete : SyncOperationType.update,
-        data: data ?? const {},
+      unawaited(
+        engine.onLocalExpenseRepositoryChange(
+          tripId: tripId,
+          expenseId: expenseId,
+          operation:
+              isDelete ? SyncOperationType.delete : SyncOperationType.update,
+          data: data ?? const {},
+        ),
       );
     },
+    engine.onLocalEntityRepositoryChange,
   );
 });
 
-/// TripPlaceRepository provider.
+/// TripPlaceRepository provider wired into [SyncEngine].
 final tripPlaceRepositoryProvider = Provider<TripPlaceRepository>((ref) {
   final db = ref.watch(databaseProvider);
-  return DriftTripPlaceRepository(db);
+  final engine = ref.watch(syncEngineProvider);
+  return DriftTripPlaceRepository(db, null, engine.onLocalEntityRepositoryChange);
 });
 
 /// TripBackupService provider.
