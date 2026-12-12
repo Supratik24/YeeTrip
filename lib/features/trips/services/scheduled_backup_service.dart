@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -9,11 +8,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/app_logger.dart';
 import '../../../data/providers.dart';
+import '../../../data/repositories/expense_comment_repository.dart';
 import '../../../data/repositories/expense_repository.dart';
 import '../../../data/repositories/itinerary_repository.dart';
+import '../../../data/repositories/recurring_expense_repository.dart';
 import '../../../data/repositories/trip_photo_repository.dart';
 import '../../../data/repositories/trip_place_repository.dart';
 import '../../../data/repositories/trip_repository.dart';
+import '../../expenses/domain/expense_comment_model.dart';
+import '../../expenses/domain/recurring_expense_model.dart';
+import '../../gallery/domain/trip_photo_model.dart';
+import '../../places/domain/trip_place_model.dart';
 import '../../trips/domain/trip_model.dart';
 import 'trip_backup_service.dart';
 
@@ -194,38 +199,45 @@ class ScheduledBackupService {
     }
   }
 
-  /// Creates a portable multi-trip or single-trip JSON archive snapshot via [_storage].
+  /// Creates a portable trip JSON archive snapshot via [_storage].
   Future<ScheduledBackupPreferences> runBackupNow({
     required TripWithDetails trip,
     required ExpenseRepository expenseRepo,
     required ItineraryRepository itineraryRepo,
     TripPhotoRepository? photoRepo,
     TripPlaceRepository? placeRepo,
+    ExpenseCommentRepository? commentRepo,
+    RecurringExpenseRepository? recurringRepo,
     required ScheduledBackupPreferences currentPrefs,
     DateTime? now,
   }) async {
     final expenses = await expenseRepo.getExpenses(trip.id);
     final itinerary = await itineraryRepo.getItinerary(trip.id);
-    final photos =
-        photoRepo != null ? await photoRepo.getPhotos(trip.id) : null;
-    final places =
-        placeRepo != null ? await placeRepo.getPlaces(trip.id) : null;
+    final photos = photoRepo != null
+        ? await photoRepo.getPhotos(trip.id)
+        : const <TripPhotoModel>[];
+    final places = placeRepo != null
+        ? await placeRepo.getPlaces(trip.id)
+        : const <TripPlaceModel>[];
+    final recurring = recurringRepo != null
+        ? await recurringRepo.getRules(trip.id)
+        : const <RecurringExpenseModel>[];
+    final comments = <ExpenseCommentModel>[];
+    if (commentRepo != null) {
+      for (final exp in expenses) {
+        comments.addAll(await commentRepo.getCommentsForExpense(exp.id));
+      }
+    }
 
-    final jsonStr = TripBackupService.exportTripToJson(
+    final payload = TripBackupService.exportTripToJson(
       trip: trip,
       expenses: expenses,
       itinerary: itinerary,
+      photos: photos,
+      places: places,
+      comments: comments,
+      recurringExpenses: recurring,
     );
-
-    // Enrich with places/photos summary metadata safely while keeping schema v1
-    final decoded = jsonDecode(jsonStr) as Map<String, dynamic>;
-    if (photos != null && photos.isNotEmpty) {
-      decoded['photosCount'] = photos.length;
-    }
-    if (places != null && places.isNotEmpty) {
-      decoded['placesCount'] = places.length;
-    }
-    final payload = const JsonEncoder.withIndent('  ').convert(decoded);
 
     final refNow = now ?? DateTime.now();
     final safeName = trip.name
@@ -250,24 +262,36 @@ class ScheduledBackupService {
     return updated;
   }
 
-  /// Runs [runBackupNow] automatically if [currentPrefs.isDue] is true.
+  /// Runs [runBackupNow] automatically across local trips if [currentPrefs.isDue] is true.
   Future<ScheduledBackupPreferences> runIfDue({
     required TripRepository tripRepo,
     required ExpenseRepository expenseRepo,
     required ItineraryRepository itineraryRepo,
+    TripPhotoRepository? photoRepo,
+    TripPlaceRepository? placeRepo,
+    ExpenseCommentRepository? commentRepo,
+    RecurringExpenseRepository? recurringRepo,
     required ScheduledBackupPreferences currentPrefs,
     DateTime? now,
   }) async {
     if (!currentPrefs.isDue(now: now)) return currentPrefs;
     final trips = await tripRepo.getTrips();
     if (trips.isEmpty) return currentPrefs;
-    return runBackupNow(
-      trip: trips.first,
-      expenseRepo: expenseRepo,
-      itineraryRepo: itineraryRepo,
-      currentPrefs: currentPrefs,
-      now: now,
-    );
+    var nextPrefs = currentPrefs;
+    for (final trip in trips.take(5)) {
+      nextPrefs = await runBackupNow(
+        trip: trip,
+        expenseRepo: expenseRepo,
+        itineraryRepo: itineraryRepo,
+        photoRepo: photoRepo,
+        placeRepo: placeRepo,
+        commentRepo: commentRepo,
+        recurringRepo: recurringRepo,
+        currentPrefs: nextPrefs,
+        now: now,
+      );
+    }
+    return nextPrefs;
   }
 }
 
@@ -311,8 +335,30 @@ class ScheduledBackupNotifier extends Notifier<ScheduledBackupPreferences> {
               itineraryRepo: ref.read(itineraryRepositoryProvider),
               photoRepo: ref.read(tripPhotoRepositoryProvider),
               placeRepo: ref.read(tripPlaceRepositoryProvider),
+              commentRepo: ref.read(expenseCommentRepositoryProvider),
+              recurringRepo: ref.read(recurringExpenseRepositoryProvider),
               currentPrefs: state,
             );
+    if (ref.mounted) {
+      state = updated;
+    }
+  }
+
+  /// Runs a due scheduled snapshot silently if enabled and past its cadence window.
+  Future<void> runIfDue() async {
+    final service = ref.read(scheduledBackupServiceProvider);
+    final prefs = state.enabled ? state : await service.loadPreferences();
+    if (!ref.mounted || !prefs.isDue()) return;
+    final updated = await service.runIfDue(
+      tripRepo: ref.read(tripRepositoryProvider),
+      expenseRepo: ref.read(expenseRepositoryProvider),
+      itineraryRepo: ref.read(itineraryRepositoryProvider),
+      photoRepo: ref.read(tripPhotoRepositoryProvider),
+      placeRepo: ref.read(tripPlaceRepositoryProvider),
+      commentRepo: ref.read(expenseCommentRepositoryProvider),
+      recurringRepo: ref.read(recurringExpenseRepositoryProvider),
+      currentPrefs: prefs,
+    );
     if (ref.mounted) {
       state = updated;
     }
