@@ -24,9 +24,19 @@ import 'package:yeetrip/features/places/services/cached_tile_provider.dart';
 import 'package:yeetrip/features/places/services/map_api_config.dart';
 import 'package:yeetrip/features/places/services/place_lookup_service.dart';
 import 'package:yeetrip/features/settings/presentation/screens/settings_screen.dart';
+import 'package:yeetrip/features/settings/presentation/widgets/settings_labs_card.dart';
 import 'package:yeetrip/features/trips/domain/trip_model.dart';
 import 'package:yeetrip/features/trips/presentation/screens/trip_setup_screen.dart';
 import 'package:yeetrip/features/trips/services/scheduled_backup_service.dart';
+
+class _FakePaymentListenerService extends PaymentListenerService {
+  bool? lastEnabled;
+
+  @override
+  Future<void> setNativeListeningEnabled(bool enabled) async {
+    lastEnabled = enabled;
+  }
+}
 
 class _FakeHomeWidgetClient implements HomeWidgetClient {
   HomeWidgetSnapshot? lastSnapshot;
@@ -613,6 +623,66 @@ void main() {
 
       expect(find.byKey(const Key('detected_payment_banner')), findsOneWidget);
       expect(find.textContaining('Fisherman Wharf'), findsOneWidget);
+    });
+
+    test('ScheduledBackupService.runIfDue backs up due trips cleanly', () async {
+      SharedPreferences.setMockInitialValues({});
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+
+      final tripRepo = DriftTripRepository(db);
+      final expenseRepo = DriftExpenseRepository(db);
+      final itineraryRepo = DriftItineraryRepository(db);
+      await tripRepo.createTrip(
+        name: 'Auto Vault Trip',
+        totalBudgetPaise: 1500000,
+        days: 2,
+        travelerNames: const ['Aarav'],
+      );
+
+      final storage = _InMemoryCloudBackupStorage();
+      final service = ScheduledBackupService(storage: storage);
+
+      final skipped = await service.runIfDue(
+        tripRepo: tripRepo,
+        expenseRepo: expenseRepo,
+        itineraryRepo: itineraryRepo,
+        currentPrefs: const ScheduledBackupPreferences(enabled: false),
+      );
+      expect(storage.savedFileName, isNull);
+      expect(skipped.lastBackupAt, isNull);
+
+      final ran = await service.runIfDue(
+        tripRepo: tripRepo,
+        expenseRepo: expenseRepo,
+        itineraryRepo: itineraryRepo,
+        currentPrefs: const ScheduledBackupPreferences(enabled: true),
+      );
+      expect(storage.savedFileName, contains('auto_vault_trip'));
+      expect(ran.lastBackupAt, isNotNull);
+    });
+
+    testWidgets('Disabling Labs disables native payment listener auto-log flag',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({'yeetrip_labs_enabled': true});
+      final fakeListener = _FakePaymentListenerService();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            paymentListenerServiceProvider.overrideWithValue(fakeListener),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: SettingsLabsCard()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('labs_toggle_switch')));
+      await tester.pumpAndSettle();
+
+      expect(fakeListener.lastEnabled, isFalse);
     });
   });
 }
