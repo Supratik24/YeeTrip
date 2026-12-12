@@ -1,6 +1,8 @@
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/sync/sync_models.dart';
+import '../../core/sync/sync_plan_sync_helper.dart';
 import '../../features/places/domain/trip_place_model.dart';
 import '../local/app_database.dart';
 
@@ -33,8 +35,13 @@ abstract class TripPlaceRepository {
 class DriftTripPlaceRepository implements TripPlaceRepository {
   final AppDatabase _db;
   final Uuid _uuid;
+  final SyncEntityMutationHook? _onPlaceMutated;
 
-  DriftTripPlaceRepository(this._db, [Uuid? uuid]) : _uuid = uuid ?? const Uuid();
+  DriftTripPlaceRepository(
+    this._db, [
+    Uuid? uuid,
+    this._onPlaceMutated,
+  ]) : _uuid = uuid ?? const Uuid();
 
   TripPlaceModel _mapRow(TripPlace row) {
     return TripPlaceModel(
@@ -112,7 +119,24 @@ class DriftTripPlaceRepository implements TripPlaceRepository {
           ),
         );
     _notifyTripsChanged();
+    await _notifySync(id);
     return id;
+  }
+
+  Future<void> _notifySync(String placeId) async {
+    final hook = _onPlaceMutated;
+    if (hook == null) return;
+    final row = await (_db.select(_db.tripPlaces)
+          ..where((p) => p.id.equals(placeId)))
+        .getSingleOrNull();
+    if (row == null) return;
+    await hook(
+      tripId: row.tripId,
+      entityType: SyncEntityType.tripPlace,
+      entityId: row.id,
+      isDelete: false,
+      data: SyncPlanSyncHelper.placeRowToMap(row),
+    );
   }
 
   @override
@@ -131,17 +155,32 @@ class DriftTripPlaceRepository implements TripPlaceRepository {
             : const Value.absent(),
       ),
     );
+    await _notifySync(placeId);
   }
 
   @override
   Future<void> toggleVisited(String placeId, bool visited) async {
     await (_db.update(_db.tripPlaces)..where((p) => p.id.equals(placeId)))
         .write(TripPlacesCompanion(visited: Value(visited)));
+    await _notifySync(placeId);
   }
 
   @override
   Future<void> deletePlace(String placeId) async {
+    final existing = _onPlaceMutated != null
+        ? await (_db.select(_db.tripPlaces)
+              ..where((p) => p.id.equals(placeId)))
+            .getSingleOrNull()
+        : null;
     await (_db.delete(_db.tripPlaces)..where((p) => p.id.equals(placeId))).go();
     _notifyTripsChanged();
+    if (existing != null) {
+      await _onPlaceMutated?.call(
+        tripId: existing.tripId,
+        entityType: SyncEntityType.tripPlace,
+        entityId: placeId,
+        isDelete: true,
+      );
+    }
   }
 }
