@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/labs_provider.dart';
+import '../../../../core/services/payment_listener_provider.dart';
 
 class SettingsLabsCard extends ConsumerWidget {
   const SettingsLabsCard({super.key});
@@ -56,8 +59,16 @@ class SettingsLabsCard extends ConsumerWidget {
                     : 'Off by default for a focused experience',
               ),
               value: labsEnabled,
-              onChanged: (v) =>
-                  ref.read(labsEnabledProvider.notifier).setEnabled(v),
+              onChanged: (v) {
+                unawaited(ref.read(labsEnabledProvider.notifier).setEnabled(v));
+                if (!v) {
+                  unawaited(
+                    ref
+                        .read(paymentListenerServiceProvider)
+                        .setNativeListeningEnabled(false),
+                  );
+                }
+              },
             ),
           ],
         ),
