@@ -1,6 +1,8 @@
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/sync/sync_models.dart';
+import '../../core/sync/sync_plan_sync_helper.dart';
 import '../../features/expenses/domain/expense_comment_model.dart';
 import '../local/app_database.dart';
 
@@ -24,9 +26,13 @@ abstract class ExpenseCommentRepository {
 class DriftExpenseCommentRepository implements ExpenseCommentRepository {
   final AppDatabase _db;
   final Uuid _uuid;
+  final SyncEntityMutationHook? _onCommentMutated;
 
-  DriftExpenseCommentRepository(this._db, [Uuid? uuid])
-      : _uuid = uuid ?? const Uuid();
+  DriftExpenseCommentRepository(
+    this._db, [
+    Uuid? uuid,
+    this._onCommentMutated,
+  ]) : _uuid = uuid ?? const Uuid();
 
   void _notifyExpensesUpdated() {
     _db.notifyUpdates(
@@ -85,7 +91,24 @@ class DriftExpenseCommentRepository implements ExpenseCommentRepository {
           ),
         );
     _notifyExpensesUpdated();
+    await _notifySync(id);
     return id;
+  }
+
+  Future<void> _notifySync(String commentId) async {
+    final hook = _onCommentMutated;
+    if (hook == null) return;
+    final row = await (_db.select(_db.expenseComments)
+          ..where((c) => c.id.equals(commentId)))
+        .getSingleOrNull();
+    if (row == null) return;
+    await hook(
+      tripId: row.tripId,
+      entityType: SyncEntityType.expenseComment,
+      entityId: row.id,
+      isDelete: false,
+      data: SyncPlanSyncHelper.commentRowToMap(row),
+    );
   }
 
   @override
@@ -95,13 +118,27 @@ class DriftExpenseCommentRepository implements ExpenseCommentRepository {
       ExpenseCommentsCompanion(isResolved: Value(resolved)),
     );
     _notifyExpensesUpdated();
+    await _notifySync(commentId);
   }
 
   @override
   Future<void> deleteComment(String commentId) async {
+    final existing = _onCommentMutated != null
+        ? await (_db.select(_db.expenseComments)
+              ..where((c) => c.id.equals(commentId)))
+            .getSingleOrNull()
+        : null;
     await (_db.delete(_db.expenseComments)..where((c) => c.id.equals(commentId)))
         .go();
     _notifyExpensesUpdated();
+    if (existing != null) {
+      await _onCommentMutated?.call(
+        tripId: existing.tripId,
+        entityType: SyncEntityType.expenseComment,
+        entityId: commentId,
+        isDelete: true,
+      );
+    }
   }
 
   ExpenseCommentModel _mapRow(ExpenseComment row) {
