@@ -1,0 +1,18 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "yeetrip_rooms": {
+      "$roomCode": {
+        ".read": "auth != null && data.child('members').child(auth.uid).val() === true",
+        ".write": "auth != null && (!data.exists() || data.child('members').child(auth.uid).val() === true)",
+        "members": {
+          "$uid": {
+            ".write": "auth != null && (auth.uid === $uid || data.parent().child(auth.uid).val() === true)",
+            ".validate": "newData.isBoolean()"
+          }
+        }
+      }
+    }
+  }
+}
