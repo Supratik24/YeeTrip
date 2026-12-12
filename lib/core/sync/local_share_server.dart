@@ -349,7 +349,21 @@ class LocalShareServer {
         'trip': snap.trip.toJson(),
         'travelers': snap.travelers.map((t) => t.toJson()).toList(),
         'expenses': snap.expenses.map((e) => e.toJson()).toList(),
+        if (snap.itineraryItems.isNotEmpty)
+          'itineraryItems': snap.itineraryItems.map((i) => i.toJson()).toList(),
+        if (snap.places.isNotEmpty)
+          'places': snap.places.map((p) => p.toJson()).toList(),
+        if (snap.comments.isNotEmpty)
+          'comments': snap.comments.map((c) => c.toJson()).toList(),
+        if (snap.recurringRules.isNotEmpty)
+          'recurringRules': snap.recurringRules.map((r) => r.toJson()).toList(),
       };
+
+  static List<SyncEntityRecord> _decodeRecordList(dynamic raw) =>
+      (raw as List? ?? const [])
+          .whereType<Map<dynamic, dynamic>>()
+          .map((e) => SyncEntityRecord.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
 
   static RemoteTripSnapshot _snapshotFromJson(Map<String, dynamic> map) {
     return RemoteTripSnapshot(
@@ -357,14 +371,12 @@ class LocalShareServer {
       trip: SyncEntityRecord.fromJson(
         Map<String, dynamic>.from(map['trip'] as Map),
       ),
-      travelers: (map['travelers'] as List? ?? const [])
-          .whereType<Map<dynamic, dynamic>>()
-          .map((e) => SyncEntityRecord.fromJson(Map<String, dynamic>.from(e)))
-          .toList(),
-      expenses: (map['expenses'] as List? ?? const [])
-          .whereType<Map<dynamic, dynamic>>()
-          .map((e) => SyncEntityRecord.fromJson(Map<String, dynamic>.from(e)))
-          .toList(),
+      travelers: _decodeRecordList(map['travelers']),
+      expenses: _decodeRecordList(map['expenses']),
+      itineraryItems: _decodeRecordList(map['itineraryItems']),
+      places: _decodeRecordList(map['places']),
+      comments: _decodeRecordList(map['comments']),
+      recurringRules: _decodeRecordList(map['recurringRules']),
     );
   }
 
