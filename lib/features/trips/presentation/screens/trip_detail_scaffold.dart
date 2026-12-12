@@ -5,10 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/services/home_widget_service.dart';
 import '../../../../core/sync/sync_models.dart';
 import '../../../../core/sync/sync_providers.dart';
 import '../../../../data/providers.dart';
 import '../../../../l10n/app_localizations.dart';
+import '../../../trips/domain/trip_model.dart';
 import '../../../budget/presentation/screens/budget_sliders_screen.dart';
 import '../../../dashboard/presentation/screens/dashboard_screen.dart';
 import '../../../expenses/presentation/screens/expense_list_screen.dart';
@@ -119,6 +121,19 @@ class _TripDetailScaffoldState extends ConsumerState<TripDetailScaffold>
   @override
   Widget build(BuildContext context) {
     final tripAsync = ref.watch(tripDetailsProvider(widget.tripId));
+    ref.listen<AsyncValue<TripWithDetails?>>(
+      tripDetailsProvider(widget.tripId),
+      (prev, next) {
+        final trip = next.asData?.value;
+        if (trip != null && !Platform.environment.containsKey('FLUTTER_TEST')) {
+          unawaited(
+            ref
+                .read(homeWidgetClientProvider)
+                .updateWidget(HomeWidgetSnapshot.fromTrip(trip)),
+          );
+        }
+      },
+    );
     final room = ref.watch(tripSyncRoomProvider(widget.tripId)).value;
     final cloudConfig = ref.watch(cloudBackendConfigProvider);
 
