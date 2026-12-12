@@ -21,7 +21,20 @@ enum SyncEntityType {
   traveler,
   categoryAllocation,
   expense,
+  itineraryItem,
+  tripPlace,
+  expenseComment,
+  recurringRule,
 }
+
+/// Callback invoked by Drift repositories after local mutations commit.
+typedef SyncEntityMutationHook = Future<void> Function({
+  required String tripId,
+  required SyncEntityType entityType,
+  required String entityId,
+  required bool isDelete,
+  Map<String, dynamic>? data,
+});
 
 /// A serialized record of an entity with sync metadata.
 @immutable
