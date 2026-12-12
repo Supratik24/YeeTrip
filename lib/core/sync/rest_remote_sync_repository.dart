@@ -139,6 +139,10 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
       trip: snapshot.trip,
       travelers: snapshot.travelers,
       expenses: snapshot.expenses,
+      itineraryItems: snapshot.itineraryItems,
+      places: snapshot.places,
+      comments: snapshot.comments,
+      recurringRules: snapshot.recurringRules,
     );
     _cachedByCode[code] = normalizedSnap;
     _codeByTripId[snapshot.trip.tripId] = code;
@@ -152,6 +156,10 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
     required SyncEntityRecord initialTripRecord,
     required List<SyncEntityRecord> initialTravelers,
     List<SyncEntityRecord> initialExpenses = const [],
+    List<SyncEntityRecord> initialItineraryItems = const [],
+    List<SyncEntityRecord> initialPlaces = const [],
+    List<SyncEntityRecord> initialComments = const [],
+    List<SyncEntityRecord> initialRecurringRules = const [],
   }) async {
     if (!_isOnline) {
       throw Exception('Cannot create cloud room: device is offline');
@@ -199,6 +207,10 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
       trip: initialTripRecord,
       travelers: initialTravelers,
       expenses: initialExpenses,
+      itineraryItems: initialItineraryItems,
+      places: initialPlaces,
+      comments: initialComments,
+      recurringRules: initialRecurringRules,
     );
 
     await cacheSnapshot(snapshot);
@@ -273,9 +285,15 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
     RemoteTripSnapshot? remoteBefore;
     if (hasCloudBackend) {
       try {
-        remoteBefore = await _getRoomFromRest(normalizedCode);
+        remoteBefore = await _getRoomFromRest(
+          normalizedCode,
+          includeDeleted: true,
+        );
       } on _UnauthorizedRestException {
-        remoteBefore = await _joinAndGetRoom(normalizedCode);
+        remoteBefore = await _joinAndGetRoom(
+          normalizedCode,
+          includeDeleted: true,
+        );
       }
     }
     final current = remoteBefore ?? _cachedByCode[normalizedCode];
@@ -295,10 +313,51 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
     final expensesMap = <String, SyncEntityRecord>{
       for (final e in current.expenses) e.entityId: e,
     };
+    final itineraryMap = <String, SyncEntityRecord>{
+      for (final i in current.itineraryItems) i.entityId: i,
+    };
+    final placesMap = <String, SyncEntityRecord>{
+      for (final p in current.places) p.entityId: p,
+    };
+    final commentsMap = <String, SyncEntityRecord>{
+      for (final c in current.comments) c.entityId: c,
+    };
+    final recurringMap = <String, SyncEntityRecord>{
+      for (final r in current.recurringRules) r.entityId: r,
+    };
 
     final restUpdates = <SyncEntityRecord>[];
     int applied = 0;
     int conflicts = 0;
+
+    void mergeRecord(
+      Map<String, SyncEntityRecord> store,
+      SyncQueueItem item,
+      SyncEntityRecord incoming,
+    ) {
+      final existing = store[item.entityId];
+      if (existing == null) {
+        store[item.entityId] = incoming;
+        restUpdates.add(incoming);
+        applied++;
+      } else if (item.operation == SyncOperationType.delete) {
+        final tombstone = existing.copyWith(
+          isDeleted: true,
+          version: existing.version + 1,
+          updatedAt: item.updatedAt,
+        );
+        store[item.entityId] = tombstone;
+        restUpdates.add(tombstone);
+        applied++;
+      } else if (_resolver.resolveWinner(local: existing, remote: incoming) ==
+          ConflictWinner.remote) {
+        store[item.entityId] = incoming;
+        restUpdates.add(incoming);
+        applied++;
+      } else {
+        conflicts++;
+      }
+    }
 
     for (final item in queueItems) {
       final incoming = SyncEntityRecord(
@@ -326,48 +385,43 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
           }
           break;
         case SyncEntityType.traveler:
-          final existing = travelersMap[item.entityId];
-          if (existing == null ||
-              _resolver.resolveWinner(local: existing, remote: incoming) ==
-                  ConflictWinner.remote) {
-            travelersMap[item.entityId] = incoming;
-            restUpdates.add(incoming);
-            applied++;
-          } else {
-            conflicts++;
-          }
+          mergeRecord(travelersMap, item, incoming);
           break;
         case SyncEntityType.expense:
-          final existing = expensesMap[item.entityId];
-          if (existing == null) {
-            expensesMap[item.entityId] = incoming;
-            restUpdates.add(incoming);
-            applied++;
-          } else if (item.operation == SyncOperationType.delete) {
-            final tombstone = existing.copyWith(
-              isDeleted: true,
-              version: existing.version + 1,
-              updatedAt: item.updatedAt,
-            );
-            expensesMap[item.entityId] = tombstone;
-            restUpdates.add(tombstone);
-            applied++;
-          } else {
-            final winner = _resolver.resolveWinner(
-              local: existing,
-              remote: incoming,
-            );
-            if (winner == ConflictWinner.remote) {
-              expensesMap[item.entityId] = incoming;
-              restUpdates.add(incoming);
+          mergeRecord(expensesMap, item, incoming);
+          break;
+        case SyncEntityType.categoryAllocation:
+          final allocs = item.payload['categoryAllocations'];
+          if (allocs is Map) {
+            if (_resolver.resolveWinner(local: tripRecord, remote: incoming) ==
+                ConflictWinner.remote) {
+              tripRecord = tripRecord.copyWith(
+                updatedAt: item.updatedAt,
+                data: {
+                  ...tripRecord.data,
+                  'categoryAllocations': Map<String, dynamic>.from(allocs),
+                },
+              );
+              restUpdates.add(tripRecord);
               applied++;
             } else {
               conflicts++;
             }
+          } else {
+            applied++;
           }
           break;
-        case SyncEntityType.categoryAllocation:
-          applied++;
+        case SyncEntityType.itineraryItem:
+          mergeRecord(itineraryMap, item, incoming);
+          break;
+        case SyncEntityType.tripPlace:
+          mergeRecord(placesMap, item, incoming);
+          break;
+        case SyncEntityType.expenseComment:
+          mergeRecord(commentsMap, item, incoming);
+          break;
+        case SyncEntityType.recurringRule:
+          mergeRecord(recurringMap, item, incoming);
           break;
       }
     }
@@ -377,6 +431,10 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
       trip: tripRecord,
       travelers: travelersMap.values.toList(),
       expenses: expensesMap.values.toList(),
+      itineraryItems: itineraryMap.values.toList(),
+      places: placesMap.values.toList(),
+      comments: commentsMap.values.toList(),
+      recurringRules: recurringMap.values.toList(),
     );
 
     await cacheSnapshot(updated);
@@ -442,14 +500,19 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
     if (skewCutoff == null || !snap.trip.updatedAt.isBefore(skewCutoff)) {
       changes.add(snap.trip);
     }
-    for (final t in snap.travelers) {
-      if (skewCutoff == null || !t.updatedAt.isBefore(skewCutoff)) {
-        changes.add(t);
-      }
-    }
-    for (final e in snap.expenses) {
-      if (skewCutoff == null || !e.updatedAt.isBefore(skewCutoff)) {
-        changes.add(e);
+    final collections = [
+      snap.travelers,
+      snap.expenses,
+      snap.itineraryItems,
+      snap.places,
+      snap.comments,
+      snap.recurringRules,
+    ];
+    for (final col in collections) {
+      for (final rec in col) {
+        if (skewCutoff == null || !rec.updatedAt.isBefore(skewCutoff)) {
+          changes.add(rec);
+        }
       }
     }
     return changes;
@@ -530,20 +593,16 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
     SyncEntityRecord record, {
     bool forceRefreshAuth = false,
   }) async {
-    final String childPath;
-    switch (record.entityType) {
-      case SyncEntityType.trip:
-        childPath = 'trip';
-        break;
-      case SyncEntityType.traveler:
-        childPath = 'travelers/${record.entityId}';
-        break;
-      case SyncEntityType.expense:
-        childPath = 'expenses/${record.entityId}';
-        break;
-      case SyncEntityType.categoryAllocation:
-        return;
-    }
+    final childPath = switch (record.entityType) {
+      SyncEntityType.trip => 'trip',
+      SyncEntityType.traveler => 'travelers/${record.entityId}',
+      SyncEntityType.expense => 'expenses/${record.entityId}',
+      SyncEntityType.categoryAllocation => 'trip',
+      SyncEntityType.itineraryItem => 'itineraryItems/${record.entityId}',
+      SyncEntityType.tripPlace => 'places/${record.entityId}',
+      SyncEntityType.expenseComment => 'comments/${record.entityId}',
+      SyncEntityType.recurringRule => 'recurringRules/${record.entityId}',
+    };
 
     final client = _httpClient ?? HttpClient();
     client.connectionTimeout = const Duration(seconds: 10);
@@ -597,12 +656,16 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
       final body = jsonEncode({
         'inviteCode': snapshot.inviteCode,
         'trip': snapshot.trip.toJson(),
-        'travelers': {
-          for (final t in snapshot.travelers) t.entityId: t.toJson(),
-        },
-        'expenses': {
-          for (final e in snapshot.expenses) e.entityId: e.toJson(),
-        },
+        'travelers': _recordsToRestMap(snapshot.travelers),
+        'expenses': _recordsToRestMap(snapshot.expenses),
+        if (snapshot.itineraryItems.isNotEmpty)
+          'itineraryItems': _recordsToRestMap(snapshot.itineraryItems),
+        if (snapshot.places.isNotEmpty)
+          'places': _recordsToRestMap(snapshot.places),
+        if (snapshot.comments.isNotEmpty)
+          'comments': _recordsToRestMap(snapshot.comments),
+        if (snapshot.recurringRules.isNotEmpty)
+          'recurringRules': _recordsToRestMap(snapshot.recurringRules),
         if (members.isNotEmpty) 'members': members,
         'updatedAt': DateTime.now().toUtc().toIso8601String(),
       });
@@ -673,60 +736,60 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
         Map<String, dynamic>.from(tripRaw),
       );
 
-      final travelers = <SyncEntityRecord>[];
-      final rawTr = decoded['travelers'];
-      if (rawTr is Map) {
-        for (final val in rawTr.values) {
-          if (val is Map) {
-            final rec = SyncEntityRecord.fromJson(
-              Map<String, dynamic>.from(val),
-            );
-            if (includeDeleted || !rec.isDeleted) travelers.add(rec);
-          }
-        }
-      } else if (rawTr is List) {
-        for (final val in rawTr) {
-          if (val is Map) {
-            final rec = SyncEntityRecord.fromJson(
-              Map<String, dynamic>.from(val),
-            );
-            if (includeDeleted || !rec.isDeleted) travelers.add(rec);
-          }
-        }
-      }
-
-      final expenses = <SyncEntityRecord>[];
-      final rawEx = decoded['expenses'];
-      if (rawEx is Map) {
-        for (final val in rawEx.values) {
-          if (val is Map) {
-            final rec = SyncEntityRecord.fromJson(
-              Map<String, dynamic>.from(val),
-            );
-            if (includeDeleted || !rec.isDeleted) expenses.add(rec);
-          }
-        }
-      } else if (rawEx is List) {
-        for (final val in rawEx) {
-          if (val is Map) {
-            final rec = SyncEntityRecord.fromJson(
-              Map<String, dynamic>.from(val),
-            );
-            if (includeDeleted || !rec.isDeleted) expenses.add(rec);
-          }
-        }
-      }
-
       return RemoteTripSnapshot(
         inviteCode: code,
         trip: trip,
-        travelers: travelers,
-        expenses: expenses,
+        travelers: _parseRestCollection(
+          decoded['travelers'],
+          includeDeleted: includeDeleted,
+        ),
+        expenses: _parseRestCollection(
+          decoded['expenses'],
+          includeDeleted: includeDeleted,
+        ),
+        itineraryItems: _parseRestCollection(
+          decoded['itineraryItems'],
+          includeDeleted: includeDeleted,
+        ),
+        places: _parseRestCollection(
+          decoded['places'],
+          includeDeleted: includeDeleted,
+        ),
+        comments: _parseRestCollection(
+          decoded['comments'],
+          includeDeleted: includeDeleted,
+        ),
+        recurringRules: _parseRestCollection(
+          decoded['recurringRules'],
+          includeDeleted: includeDeleted,
+        ),
       );
     } finally {
       if (_httpClient == null) {
         client.close();
       }
     }
+  }
+
+  static Map<String, dynamic> _recordsToRestMap(
+    List<SyncEntityRecord> records,
+  ) =>
+      {for (final r in records) r.entityId: r.toJson()};
+
+  static List<SyncEntityRecord> _parseRestCollection(
+    dynamic raw, {
+    required bool includeDeleted,
+  }) {
+    final result = <SyncEntityRecord>[];
+    final Iterable<dynamic> values = raw is Map
+        ? raw.values
+        : (raw is List ? raw : const <dynamic>[]);
+    for (final val in values) {
+      if (val is Map) {
+        final rec = SyncEntityRecord.fromJson(Map<String, dynamic>.from(val));
+        if (includeDeleted || !rec.isDeleted) result.add(rec);
+      }
+    }
+    return result;
   }
 }
