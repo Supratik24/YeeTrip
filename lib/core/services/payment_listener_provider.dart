@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -6,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app_logger.dart';
+import '../labs_provider.dart';
 import 'payment_notification_parser.dart';
 
 /// Native Android bridge & persistent inbox for auto-detected payment notifications.
@@ -121,17 +123,40 @@ class DetectedPaymentsNotifier extends Notifier<List<DetectedPaymentEvent>> {
 
   @override
   List<DetectedPaymentEvent> build() {
+    ref.listen<bool>(labsEnabledProvider, (prev, next) {
+      if (next && prev == false) {
+        unawaited(syncFromNative());
+      }
+    });
     if (!_loaded) {
       _loaded = true;
-      _loadAsync();
+      unawaited(_loadAsync());
     }
     return const [];
+  }
+
+  Future<bool> _isLabsActive() async {
+    if (ref.read(labsEnabledProvider)) return true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getBool(LabsEnabledNotifier.prefsKey) ?? false;
+    } catch (e, st) {
+      AppLogger.logError(
+        'Failed to read Labs flag for payment listener',
+        e,
+        st,
+      );
+      return false;
+    }
   }
 
   Future<void> _loadAsync() async {
     final service = ref.read(paymentListenerServiceProvider);
     final saved = await service.loadSavedEvents();
-    final native = await service.pullNativePendingEvents();
+    final labsActive = await _isLabsActive();
+    final native = labsActive
+        ? await service.pullNativePendingEvents()
+        : const <DetectedPaymentEvent>[];
     if (!ref.mounted) return;
     if (native.isNotEmpty) {
       final merged = [...native, ...saved];
@@ -142,8 +167,9 @@ class DetectedPaymentsNotifier extends Notifier<List<DetectedPaymentEvent>> {
     }
   }
 
-  /// Syncs any newly queued Android payment notifications into state.
+  /// Syncs any newly queued Android payment notifications into state when Labs is active.
   Future<int> syncFromNative() async {
+    if (!await _isLabsActive()) return 0;
     final service = ref.read(paymentListenerServiceProvider);
     final native = await service.pullNativePendingEvents();
     if (!ref.mounted || native.isEmpty) return 0;
