@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:yeetrip/data/providers.dart';
 import 'package:yeetrip/features/trips/domain/trip_model.dart';
 import 'package:yeetrip/features/trips/presentation/screens/trip_list_screen.dart';
@@ -68,5 +69,42 @@ void main() {
     expect(find.text('Manali'), findsOneWidget);
     expect(find.text('Completed'), findsOneWidget);
     expect(find.textContaining('12–16 Dec'), findsOneWidget);
+  });
+
+  testWidgets('Guest can tap Plan your first trip without being blocked by sign-in',
+      (WidgetTester tester) async {
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (context, state) => const TripListScreen(),
+        ),
+        GoRoute(
+          path: '/trips/new',
+          builder: (context, state) => const Scaffold(
+            body: Center(child: Text('NEW_TRIP_SCREEN')),
+          ),
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          tripsStreamProvider.overrideWith(
+            (ref) => Stream.value(<TripWithDetails>[]),
+          ),
+        ],
+        child: MaterialApp.router(
+          routerConfig: router,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('plan_first_trip_btn')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('NEW_TRIP_SCREEN'), findsOneWidget);
   });
 }
