@@ -1,13 +1,18 @@
+import 'dart:async';
+
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/app_logger.dart';
 import 'core/locale_provider.dart';
+import 'core/notifications/notification_providers.dart';
 import 'core/router.dart';
 import 'core/services/deep_link_service.dart';
 import 'core/theme.dart';
 import 'core/theme_provider.dart';
+import 'features/trips/services/scheduled_backup_service.dart';
 import 'l10n/app_localizations.dart';
 
 /// Root application widget.
@@ -29,6 +34,26 @@ class _YeeTripAppState extends ConsumerState<YeeTripApp> {
         });
       },
     );
+    unawaited(
+      ref.read(tripNotificationServiceProvider).initializeAndListenForTaps(
+        (route) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            appRouter.go(route);
+          });
+        },
+      ),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(
+        ref.read(scheduledBackupProvider.notifier).runIfDue().catchError((
+          Object e,
+          StackTrace st,
+        ) {
+          AppLogger.logError('Scheduled backup check skipped', e, st);
+        }),
+      );
+    });
   }
 
   @override
