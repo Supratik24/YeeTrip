@@ -4,6 +4,7 @@ import '../../data/local/app_database.dart' hide Traveler;
 import '../../data/repositories/expense_repository.dart';
 import 'conflict_resolver.dart';
 import 'sync_models.dart';
+import 'sync_plan_sync_helper.dart';
 import 'sync_trip_loader.dart';
 
 /// Applies remote entity deltas to local SQLite tables using [ConflictResolver].
@@ -19,21 +20,43 @@ abstract final class SyncConflictApplier {
     int pulledCount = 0;
     int pullConflicts = 0;
 
-    // Apply travelers before expenses so FK/display references exist locally.
+    // Apply parent entities before children so FK/display references exist locally.
     final sorted = List<SyncEntityRecord>.from(remoteChanges)
       ..sort((a, b) {
         int rank(SyncEntityType t) => switch (t) {
               SyncEntityType.trip => 0,
-              SyncEntityType.traveler => 1,
-              SyncEntityType.categoryAllocation => 2,
+              SyncEntityType.categoryAllocation => 1,
+              SyncEntityType.traveler => 2,
               SyncEntityType.expense => 3,
+              SyncEntityType.recurringRule => 4,
+              SyncEntityType.expenseComment => 5,
+              SyncEntityType.itineraryItem => 6,
+              SyncEntityType.tripPlace => 7,
             };
         return rank(a.entityType).compareTo(rank(b.entityType));
       });
 
     for (final change in sorted) {
       if (change.entityType == SyncEntityType.traveler) {
-        if (await SyncTripLoader.upsertTravelerFromRecord(
+        if (deletedIds.contains(change.entityId)) continue;
+        if (change.isDeleted) {
+          final hasPaid = await (db.select(db.expenses)
+                ..where((e) => e.paidBy.equals(change.entityId)))
+              .get();
+          final hasSplits = await (db.select(db.expenseSplits)
+                ..where(
+                  (s) =>
+                      s.travelerId.equals(change.entityId) &
+                      s.sharePaise.isBiggerThanValue(0),
+                ))
+              .get();
+          if (hasPaid.isEmpty && hasSplits.isEmpty) {
+            final removed = await (db.delete(db.travelers)
+                  ..where((t) => t.id.equals(change.entityId)))
+                .go();
+            if (removed > 0) pulledCount++;
+          }
+        } else if (await SyncTripLoader.upsertTravelerFromRecord(
           db: db,
           tripId: tripId,
           record: change,
@@ -155,20 +178,107 @@ abstract final class SyncConflictApplier {
         final existingTrip = await (db.select(db.trips)
               ..where((t) => t.id.equals(tripId)))
             .getSingleOrNull();
-        if (existingTrip != null &&
-            (existingTrip.name != (tripData['name'] as String) ||
-                existingTrip.totalBudgetPaise !=
-                    (tripData['totalBudgetPaise'] as int) ||
-                existingTrip.days != (tripData['days'] as int))) {
-          await (db.update(db.trips)..where((t) => t.id.equals(tripId))).write(
-            TripsCompanion(
-              name: Value(tripData['name'] as String),
-              totalBudgetPaise: Value(tripData['totalBudgetPaise'] as int),
-              days: Value(tripData['days'] as int),
-            ),
-          );
-          pulledCount++;
+        if (existingTrip != null) {
+          final nextName = (tripData['name'] as String?) ?? existingTrip.name;
+          final nextBudget =
+              (tripData['totalBudgetPaise'] as int?) ??
+              existingTrip.totalBudgetPaise;
+          final nextDays = (tripData['days'] as int?) ?? existingTrip.days;
+          final nextCurrency =
+              (tripData['currency'] as String?) ?? existingTrip.currency;
+          final nextDest = tripData['destination'] as String?;
+          final nextStatus =
+              (tripData['status'] as String?) ?? existingTrip.status;
+          final startStr = tripData['startDate'] as String?;
+          final endStr = tripData['endDate'] as String?;
+          final nextStart = startStr != null
+              ? DateTime.tryParse(startStr)
+              : existingTrip.startDate;
+          final nextEnd =
+              endStr != null ? DateTime.tryParse(endStr) : existingTrip.endDate;
+
+          final tripChanged = existingTrip.name != nextName ||
+              existingTrip.totalBudgetPaise != nextBudget ||
+              existingTrip.days != nextDays ||
+              existingTrip.currency != nextCurrency ||
+              existingTrip.destination != nextDest ||
+              existingTrip.status != nextStatus ||
+              existingTrip.startDate != nextStart ||
+              existingTrip.endDate != nextEnd;
+
+          if (tripChanged) {
+            await (db.update(db.trips)..where((t) => t.id.equals(tripId)))
+                .write(
+              TripsCompanion(
+                name: Value(nextName),
+                totalBudgetPaise: Value(nextBudget),
+                days: Value(nextDays),
+                currency: Value(nextCurrency),
+                destination: Value(nextDest),
+                status: Value(nextStatus),
+                startDate: Value(nextStart),
+                endDate: Value(nextEnd),
+              ),
+            );
+            pulledCount++;
+          }
+
+          final rawAlloc = tripData['categoryAllocations'] as Map?;
+          if (rawAlloc != null && rawAlloc.isNotEmpty) {
+            final parsedAlloc = <String, int>{
+              for (final entry in rawAlloc.entries)
+                if (entry.value is int)
+                  entry.key.toString(): entry.value as int,
+            };
+            if (parsedAlloc.isNotEmpty) {
+              final existingAllocRows = await (db.select(db.categoryAllocations)
+                    ..where((a) => a.tripId.equals(tripId)))
+                  .get();
+              final existingMap = {
+                for (final a in existingAllocRows) a.category: a.percent,
+              };
+              final changedAlloc = existingMap.length != parsedAlloc.length ||
+                  parsedAlloc.entries
+                      .any((e) => existingMap[e.key] != e.value);
+              if (changedAlloc) {
+                await SyncPlanSyncHelper.applyAllocationsToDb(
+                  db: db,
+                  tripId: tripId,
+                  allocations: parsedAlloc,
+                );
+                pulledCount++;
+              }
+            }
+          }
         }
+      } else if (change.entityType == SyncEntityType.categoryAllocation) {
+        final rawAlloc = change.data['categoryAllocations'] as Map?;
+        if (rawAlloc != null && rawAlloc.isNotEmpty) {
+          final parsedAlloc = <String, int>{
+            for (final entry in rawAlloc.entries)
+              if (entry.value is int)
+                entry.key.toString(): entry.value as int,
+          };
+          if (parsedAlloc.isNotEmpty) {
+            await SyncPlanSyncHelper.applyAllocationsToDb(
+              db: db,
+              tripId: tripId,
+              allocations: parsedAlloc,
+            );
+            pulledCount++;
+          }
+        }
+      } else {
+        if (deletedIds.contains(change.entityId)) continue;
+        final res = await SyncPlanSyncHelper.applyPlanEntity(
+          db: db,
+          resolver: resolver,
+          lastSyncedTimes: lastSyncedSnapshotTimes,
+          tripId: tripId,
+          change: change,
+        );
+        if (res.$1) pulledCount++;
+        if (res.$2) pullConflicts++;
       }
     }
 
@@ -176,6 +286,10 @@ abstract final class SyncConflictApplier {
       db.notifyUpdates({
         TableUpdate.onTable(db.trips, kind: UpdateKind.update),
         TableUpdate.onTable(db.expenses, kind: UpdateKind.update),
+        TableUpdate.onTable(db.itineraryItems, kind: UpdateKind.update),
+        TableUpdate.onTable(db.tripPlaces, kind: UpdateKind.update),
+        TableUpdate.onTable(db.expenseComments, kind: UpdateKind.update),
+        TableUpdate.onTable(db.recurringExpenses, kind: UpdateKind.update),
       });
     }
 
