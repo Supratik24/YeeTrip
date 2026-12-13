@@ -25,6 +25,8 @@ enum SyncEntityType {
   tripPlace,
   expenseComment,
   recurringRule,
+  checklistItem,
+  tripBooking,
 }
 
 /// Callback invoked by Drift repositories after local mutations commit.
