@@ -17,6 +17,7 @@ import '../../../trips/presentation/widgets/trip_cover_picker.dart';
 import '../widgets/category_pie_chart.dart';
 import '../widgets/cooked_meter.dart';
 import '../widgets/daily_spending_chart.dart';
+import '../widgets/dashboard_essentials_row.dart';
 import '../widgets/metric_cards.dart';
 import '../widgets/planned_vs_actual_bars.dart';
 import '../widgets/spending_streak_card.dart';
@@ -42,6 +43,12 @@ class DashboardScreen extends ConsumerWidget {
       appBar: AppBar(
         title: Text(trip.name),
         actions: [
+          IconButton(
+            key: const Key('dashboard_plan_hub_btn'),
+            icon: const Icon(Icons.explore_outlined),
+            tooltip: 'Trip Plan Hub (Itinerary, Bookings, Packing, Map)',
+            onPressed: () => context.push('/trips/${trip.id}/plan'),
+          ),
           IconButton(
             key: const Key('dashboard_itinerary_btn'),
             icon: const Icon(Icons.event_note_outlined),
@@ -118,6 +125,10 @@ class DashboardScreen extends ConsumerWidget {
 
                 // 1b. Day-by-Day Itinerary Planner Card
                 _DashboardItineraryCard(trip: effectiveTrip),
+                const SizedBox(height: 10),
+
+                // 1b-2. Bookings & Packing Quick Essentials Row
+                DashboardEssentialsRow(trip: effectiveTrip),
                 const SizedBox(height: 12),
 
                 // 1c. Photo Gallery & Share Summary Card quick row
