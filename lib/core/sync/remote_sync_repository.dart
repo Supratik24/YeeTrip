@@ -13,6 +13,8 @@ class RemoteTripSnapshot {
   final List<SyncEntityRecord> places;
   final List<SyncEntityRecord> comments;
   final List<SyncEntityRecord> recurringRules;
+  final List<SyncEntityRecord> checklistItems;
+  final List<SyncEntityRecord> bookings;
 
   const RemoteTripSnapshot({
     required this.inviteCode,
@@ -23,6 +25,8 @@ class RemoteTripSnapshot {
     this.places = const [],
     this.comments = const [],
     this.recurringRules = const [],
+    this.checklistItems = const [],
+    this.bookings = const [],
   });
 }
 
@@ -42,6 +46,8 @@ abstract class RemoteSyncRepository {
     List<SyncEntityRecord> initialPlaces = const [],
     List<SyncEntityRecord> initialComments = const [],
     List<SyncEntityRecord> initialRecurringRules = const [],
+    List<SyncEntityRecord> initialChecklistItems = const [],
+    List<SyncEntityRecord> initialBookings = const [],
   });
 
   Future<RemoteTripSnapshot?> fetchTripByInviteCode(String inviteCode);
@@ -101,6 +107,8 @@ class MockRemoteSyncServer implements RemoteSyncRepository {
     List<SyncEntityRecord> initialPlaces = const [],
     List<SyncEntityRecord> initialComments = const [],
     List<SyncEntityRecord> initialRecurringRules = const [],
+    List<SyncEntityRecord> initialChecklistItems = const [],
+    List<SyncEntityRecord> initialBookings = const [],
   }) async {
     if (!_isOnline) {
       throw Exception('Cannot create cloud room: device is offline');
@@ -140,6 +148,12 @@ class MockRemoteSyncServer implements RemoteSyncRepository {
     for (final r in initialRecurringRules) {
       room.recurringRules[r.entityId] = r;
     }
+    for (final c in initialChecklistItems) {
+      room.checklistItems[c.entityId] = c;
+    }
+    for (final b in initialBookings) {
+      room.bookings[b.entityId] = b;
+    }
 
     _roomsByCode[code] = room;
     _codeByTripId[tripId] = code;
@@ -168,6 +182,10 @@ class MockRemoteSyncServer implements RemoteSyncRepository {
       comments: room.comments.values.where((c) => !c.isDeleted).toList(),
       recurringRules:
           room.recurringRules.values.where((r) => !r.isDeleted).toList(),
+      checklistItems:
+          room.checklistItems.values.where((c) => !c.isDeleted).toList(),
+      bookings:
+          room.bookings.values.where((b) => !b.isDeleted).toList(),
     );
   }
 
@@ -319,6 +337,22 @@ class MockRemoteSyncServer implements RemoteSyncRepository {
             conflicts++;
           }
           break;
+
+        case SyncEntityType.checklistItem:
+          if (_applyEntityToMap(room.checklistItems, item, incomingRecord)) {
+            applied++;
+          } else {
+            conflicts++;
+          }
+          break;
+
+        case SyncEntityType.tripBooking:
+          if (_applyEntityToMap(room.bookings, item, incomingRecord)) {
+            applied++;
+          } else {
+            conflicts++;
+          }
+          break;
       }
     }
 
@@ -357,6 +391,8 @@ class MockRemoteSyncServer implements RemoteSyncRepository {
       room.places.values,
       room.comments.values,
       room.recurringRules.values,
+      room.checklistItems.values,
+      room.bookings.values,
     ];
     for (final col in collections) {
       for (final rec in col) {
@@ -380,6 +416,8 @@ class _MockCloudRoom {
   final Map<String, SyncEntityRecord> places = {};
   final Map<String, SyncEntityRecord> comments = {};
   final Map<String, SyncEntityRecord> recurringRules = {};
+  final Map<String, SyncEntityRecord> checklistItems = {};
+  final Map<String, SyncEntityRecord> bookings = {};
 
   _MockCloudRoom({
     required this.inviteCode,
