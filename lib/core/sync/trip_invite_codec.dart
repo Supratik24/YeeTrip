@@ -107,6 +107,8 @@ class TripInviteCodec {
           'sd': _toEpochMs(tripData['startDate'] as String?),
         if (tripData['endDate'] != null)
           'ed': _toEpochMs(tripData['endDate'] as String?),
+        if (tripData['emergencyNotes'] != null)
+          'en': tripData['emergencyNotes'],
         'al': tripData['categoryAllocations'] ?? const <String, int>{},
       },
       'tr': snapshot.travelers
@@ -138,6 +140,7 @@ class TripInviteCodec {
           if (d['originalAmountPaise'] != null)
             'oa': d['originalAmountPaise'],
           if (d['exchangeRate'] != null) 'er': d['exchangeRate'],
+          if (d['isPersonal'] == true) 'ip': true,
           'ca': _toEpochMs(d['createdAt'] as String?),
           'sp': rawSplits.map((s) {
             final map = s as Map;
@@ -351,6 +354,7 @@ class TripInviteCodec {
           if (tMap['st'] != null) 'status': tMap['st'],
           if (startDate != null) 'startDate': startDate.toUtc().toIso8601String(),
           if (endDate != null) 'endDate': endDate.toUtc().toIso8601String(),
+          if (tMap['en'] != null) 'emergencyNotes': tMap['en'],
           'categoryAllocations': allocMap,
         },
       );
@@ -437,6 +441,7 @@ class TripInviteCodec {
                 if (rawEx['oc'] != null) 'originalCurrency': rawEx['oc'],
                 if (rawEx['oa'] != null) 'originalAmountPaise': rawEx['oa'],
                 if (rawEx['er'] != null) 'exchangeRate': rawEx['er'],
+                if (rawEx['ip'] == true) 'isPersonal': true,
                 'createdAt': exCreatedAt.toUtc().toIso8601String(),
                 'splits': splits,
               },
