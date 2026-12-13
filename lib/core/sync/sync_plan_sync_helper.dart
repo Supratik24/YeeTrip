@@ -6,6 +6,7 @@ import '../../data/local/app_database.dart' hide Traveler;
 import '../../data/repositories/expense_repository.dart';
 import '../../features/expenses/domain/expense_model.dart';
 import 'conflict_resolver.dart';
+import 'sync_checklist_booking_helper.dart';
 import 'sync_models.dart';
 
 /// Builds and applies sync records for itinerary items, places, comments,
@@ -16,6 +17,8 @@ abstract final class SyncPlanSyncHelper {
     List<SyncEntityRecord> places,
     List<SyncEntityRecord> comments,
     List<SyncEntityRecord> recurringRules,
+    List<SyncEntityRecord> checklistItems,
+    List<SyncEntityRecord> bookings,
   })> buildPlanRecords({
     required AppDatabase db,
     required String tripId,
@@ -33,6 +36,11 @@ abstract final class SyncPlanSyncHelper {
     final recurringRows = await (db.select(db.recurringExpenses)
           ..where((r) => r.tripId.equals(tripId)))
         .get();
+    final extraPlan = await SyncChecklistBookingHelper.buildRecords(
+      db: db,
+      tripId: tripId,
+      lastSyncedTimes: lastSyncedTimes,
+    );
 
     return (
       itineraryItems: itineraryRows
@@ -83,6 +91,8 @@ abstract final class SyncPlanSyncHelper {
             ),
           )
           .toList(),
+      checklistItems: extraPlan.checklistItems,
+      bookings: extraPlan.bookings,
     );
   }
 
@@ -181,6 +191,22 @@ abstract final class SyncPlanSyncHelper {
         return _applyComment(db, resolver, lastSyncedTimes, tripId, change);
       case SyncEntityType.recurringRule:
         return _applyRecurring(db, resolver, lastSyncedTimes, tripId, change);
+      case SyncEntityType.checklistItem:
+        return SyncChecklistBookingHelper.applyChecklistItem(
+          db,
+          resolver,
+          lastSyncedTimes,
+          tripId,
+          change,
+        );
+      case SyncEntityType.tripBooking:
+        return SyncChecklistBookingHelper.applyBooking(
+          db,
+          resolver,
+          lastSyncedTimes,
+          tripId,
+          change,
+        );
       case SyncEntityType.trip:
       case SyncEntityType.traveler:
       case SyncEntityType.categoryAllocation:
