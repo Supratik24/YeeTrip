@@ -44,6 +44,7 @@ abstract final class SyncTripLoader {
                 endDate: Value(
                   endStr != null ? DateTime.tryParse(endStr) : null,
                 ),
+                emergencyNotes: Value(tripData['emergencyNotes'] as String?),
               ),
             );
 
@@ -109,6 +110,24 @@ abstract final class SyncTripLoader {
           lastSyncedTimes: lastSyncedSnapshotTimes,
           tripId: tripId,
           change: p,
+        );
+      }
+      for (final cl in snapshot.checklistItems) {
+        await SyncPlanSyncHelper.applyPlanEntity(
+          db: db,
+          resolver: resolver,
+          lastSyncedTimes: lastSyncedSnapshotTimes,
+          tripId: tripId,
+          change: cl,
+        );
+      }
+      for (final bk in snapshot.bookings) {
+        await SyncPlanSyncHelper.applyPlanEntity(
+          db: db,
+          resolver: resolver,
+          lastSyncedTimes: lastSyncedSnapshotTimes,
+          tripId: tripId,
+          change: bk,
         );
       }
     });
@@ -199,6 +218,7 @@ abstract final class SyncTripLoader {
             exchangeRate: Value(
               (expData['exchangeRate'] as num?)?.toDouble(),
             ),
+            isPersonal: Value(expData['isPersonal'] as bool? ?? false),
             createdAt: Value(
               DateTime.parse(expData['createdAt'] as String),
             ),
@@ -252,6 +272,7 @@ abstract final class SyncTripLoader {
         status: tripRow.status,
         startDate: tripRow.startDate,
         endDate: tripRow.endDate,
+        emergencyNotes: tripRow.emergencyNotes,
         travelers: travs
             .map(
               (t) => Traveler(
