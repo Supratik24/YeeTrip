@@ -63,6 +63,7 @@ class ExpenseWithSplits {
   final String? originalCurrency;
   final int? originalAmountPaise;
   final double? exchangeRate;
+  final bool isPersonal;
   final int commentCount;
   final int openDisputeCount;
 
@@ -84,6 +85,7 @@ class ExpenseWithSplits {
     this.originalCurrency,
     this.originalAmountPaise,
     this.exchangeRate,
+    this.isPersonal = false,
     this.commentCount = 0,
     this.openDisputeCount = 0,
   });
@@ -106,6 +108,7 @@ class ExpenseWithSplits {
     String? originalCurrency,
     int? originalAmountPaise,
     double? exchangeRate,
+    bool? isPersonal,
     int? commentCount,
     int? openDisputeCount,
   }) {
@@ -127,6 +130,7 @@ class ExpenseWithSplits {
       originalCurrency: originalCurrency ?? this.originalCurrency,
       originalAmountPaise: originalAmountPaise ?? this.originalAmountPaise,
       exchangeRate: exchangeRate ?? this.exchangeRate,
+      isPersonal: isPersonal ?? this.isPersonal,
       commentCount: commentCount ?? this.commentCount,
       openDisputeCount: openDisputeCount ?? this.openDisputeCount,
     );
