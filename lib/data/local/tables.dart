@@ -16,6 +16,7 @@ class Trips extends Table {
   TextColumn get status => text().withDefault(const Constant('active'))();
   DateTimeColumn get startDate => dateTime().nullable()();
   DateTimeColumn get endDate => dateTime().nullable()();
+  TextColumn get emergencyNotes => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -71,6 +72,7 @@ class Expenses extends Table {
   TextColumn get originalCurrency => text().nullable()();
   IntColumn get originalAmountPaise => integer().nullable()();
   RealColumn get exchangeRate => real().nullable()();
+  BoolColumn get isPersonal => boolean().withDefault(const Constant(false))();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -188,6 +190,49 @@ class TripPlaces extends Table {
   TextColumn get addressNote => text().nullable()();
   IntColumn get dayNumber => integer().withDefault(const Constant(1))();
   BoolColumn get visited => boolean().withDefault(const Constant(true))();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// TripChecklistItems table
+/// Stores packing lists and pre-trip checklists with optional traveler ownership.
+class TripChecklistItems extends Table {
+  TextColumn get id => text()();
+  TextColumn get tripId =>
+      text().references(Trips, #id, onDelete: KeyAction.cascade)();
+  TextColumn get title => text()();
+  TextColumn get section => text().withDefault(const Constant('packing'))();
+  TextColumn get category => text().withDefault(const Constant('Gear'))();
+  TextColumn get assignedTravelerId => text().nullable()();
+  BoolColumn get isShared => boolean().withDefault(const Constant(false))();
+  BoolColumn get isDone => boolean().withDefault(const Constant(false))();
+  IntColumn get sortOrder => integer().withDefault(const Constant(0))();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// TripBookings table
+/// Stores flights, trains, buses, hotels, activity passes, PNRs, and ticket files.
+class TripBookings extends Table {
+  TextColumn get id => text()();
+  TextColumn get tripId =>
+      text().references(Trips, #id, onDelete: KeyAction.cascade)();
+  TextColumn get title => text()();
+  TextColumn get bookingType => text().withDefault(const Constant('flight'))();
+  TextColumn get confirmationCode => text().nullable()();
+  TextColumn get providerName => text().nullable()();
+  TextColumn get location => text().nullable()();
+  DateTimeColumn get startAt => dateTime().nullable()();
+  DateTimeColumn get endAt => dateTime().nullable()();
+  DateTimeColumn get cancellationDeadline => dateTime().nullable()();
+  IntColumn get amountPaise => integer().withDefault(const Constant(0))();
+  TextColumn get attachmentPath => text().nullable()();
+  TextColumn get notes => text().nullable()();
+  IntColumn get dayNumber => integer().withDefault(const Constant(1))();
   DateTimeColumn get createdAt => dateTime()();
 
   @override
