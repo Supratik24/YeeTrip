@@ -46,6 +46,8 @@ abstract class TripRepository {
     DateTime? endDate,
     bool clearDates = false,
     String? currency,
+    String? emergencyNotes,
+    bool clearEmergencyNotes = false,
   });
   Future<String> addTraveler({
     required String tripId,
@@ -256,7 +258,10 @@ class DriftTripRepository implements TripRepository {
     DateTime? endDate,
     bool clearDates = false,
     String? currency,
+    String? emergencyNotes,
+    bool clearEmergencyNotes = false,
   }) async {
+    final trimmedEmergency = emergencyNotes?.trim();
     await (_db.update(_db.trips)..where((t) => t.id.equals(tripId))).write(
       TripsCompanion(
         name: Value(name.trim()),
@@ -278,6 +283,11 @@ class DriftTripRepository implements TripRepository {
         endDate: clearDates
             ? const Value(null)
             : (endDate != null ? Value(endDate) : const Value.absent()),
+        emergencyNotes: clearEmergencyNotes
+            ? const Value(null)
+            : (trimmedEmergency != null
+                ? Value(trimmedEmergency.isNotEmpty ? trimmedEmergency : null)
+                : const Value.absent()),
       ),
     );
     if (_onTripMutated != null) {
@@ -305,6 +315,8 @@ class DriftTripRepository implements TripRepository {
               'startDate': updated.startDate!.toUtc().toIso8601String(),
             if (updated.endDate != null)
               'endDate': updated.endDate!.toUtc().toIso8601String(),
+            if (updated.emergencyNotes != null)
+              'emergencyNotes': updated.emergencyNotes,
             'categoryAllocations': {
               for (final a in allocRows) a.category: a.percent,
             },
@@ -527,6 +539,12 @@ class DriftTripRepository implements TripRepository {
     final recurringRows = await (_db.select(_db.recurringExpenses)
           ..where((r) => r.tripId.equals(row.id) & r.isActive.equals(true)))
         .get();
+    final checklistRows = await (_db.select(_db.tripChecklistItems)
+          ..where((c) => c.tripId.equals(row.id)))
+        .get();
+    final bookingRows = await (_db.select(_db.tripBookings)
+          ..where((b) => b.tripId.equals(row.id)))
+        .get();
 
     return TripWithDetails(
       id: row.id,
@@ -543,12 +561,16 @@ class DriftTripRepository implements TripRepository {
       status: row.status,
       startDate: row.startDate,
       endDate: row.endDate,
+      emergencyNotes: row.emergencyNotes,
       itineraryTotalCount: itineraryTotalCount,
       itineraryCompletedCount: itineraryCompletedCount,
       nextItineraryTitle: nextItineraryTitle,
       photoCount: photoRows.length,
       placeCount: placeRows.length,
       recurringCount: recurringRows.length,
+      checklistTotalCount: checklistRows.length,
+      checklistDoneCount: checklistRows.where((c) => c.isDone).length,
+      bookingCount: bookingRows.length,
     );
   }
 }
