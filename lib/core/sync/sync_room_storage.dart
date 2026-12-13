@@ -238,7 +238,25 @@ class SharedPrefsSyncRoomStorage implements SyncRoomStorage {
         'trip': snap.trip.toJson(),
         'travelers': snap.travelers.map((t) => t.toJson()).toList(),
         'expenses': snap.expenses.map((e) => e.toJson()).toList(),
+        if (snap.itineraryItems.isNotEmpty)
+          'itineraryItems': snap.itineraryItems.map((i) => i.toJson()).toList(),
+        if (snap.places.isNotEmpty)
+          'places': snap.places.map((p) => p.toJson()).toList(),
+        if (snap.comments.isNotEmpty)
+          'comments': snap.comments.map((c) => c.toJson()).toList(),
+        if (snap.recurringRules.isNotEmpty)
+          'recurringRules': snap.recurringRules.map((r) => r.toJson()).toList(),
+        if (snap.checklistItems.isNotEmpty)
+          'checklistItems': snap.checklistItems.map((c) => c.toJson()).toList(),
+        if (snap.bookings.isNotEmpty)
+          'bookings': snap.bookings.map((b) => b.toJson()).toList(),
       };
+
+  static List<SyncEntityRecord> _decodeList(dynamic raw) =>
+      (raw as List? ?? const [])
+          .whereType<Map<dynamic, dynamic>>()
+          .map((m) => SyncEntityRecord.fromJson(Map<String, dynamic>.from(m)))
+          .toList();
 
   static RemoteTripSnapshot? _snapshotFromJson(Map<String, dynamic> json) {
     try {
@@ -248,21 +266,20 @@ class SharedPrefsSyncRoomStorage implements SyncRoomStorage {
       final trip = SyncEntityRecord.fromJson(
         Map<String, dynamic>.from(tripJson),
       );
-      final travelers = (json['travelers'] as List? ?? const [])
-          .whereType<Map<dynamic, dynamic>>()
-          .map((m) => SyncEntityRecord.fromJson(Map<String, dynamic>.from(m)))
-          .toList();
-      final expenses = (json['expenses'] as List? ?? const [])
-          .whereType<Map<dynamic, dynamic>>()
-          .map((m) => SyncEntityRecord.fromJson(Map<String, dynamic>.from(m)))
-          .toList();
       return RemoteTripSnapshot(
         inviteCode: code.toUpperCase(),
         trip: trip,
-        travelers: travelers,
-        expenses: expenses,
+        travelers: _decodeList(json['travelers']),
+        expenses: _decodeList(json['expenses']),
+        itineraryItems: _decodeList(json['itineraryItems']),
+        places: _decodeList(json['places']),
+        comments: _decodeList(json['comments']),
+        recurringRules: _decodeList(json['recurringRules']),
+        checklistItems: _decodeList(json['checklistItems']),
+        bookings: _decodeList(json['bookings']),
       );
-    } catch (_) {
+    } catch (e, st) {
+      AppLogger.logError('Failed to decode cached sync snapshot', e, st);
       return null;
     }
   }
