@@ -357,6 +357,10 @@ class LocalShareServer {
           'comments': snap.comments.map((c) => c.toJson()).toList(),
         if (snap.recurringRules.isNotEmpty)
           'recurringRules': snap.recurringRules.map((r) => r.toJson()).toList(),
+        if (snap.checklistItems.isNotEmpty)
+          'checklistItems': snap.checklistItems.map((c) => c.toJson()).toList(),
+        if (snap.bookings.isNotEmpty)
+          'bookings': snap.bookings.map((b) => b.toJson()).toList(),
       };
 
   static List<SyncEntityRecord> _decodeRecordList(dynamic raw) =>
@@ -377,6 +381,8 @@ class LocalShareServer {
       places: _decodeRecordList(map['places']),
       comments: _decodeRecordList(map['comments']),
       recurringRules: _decodeRecordList(map['recurringRules']),
+      checklistItems: _decodeRecordList(map['checklistItems']),
+      bookings: _decodeRecordList(map['bookings']),
     );
   }
 
