@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/bookings/presentation/screens/trip_bookings_screen.dart';
+import '../features/checklists/presentation/screens/trip_checklist_screen.dart';
 import '../features/expenses/presentation/screens/add_edit_expense_screen.dart';
 import '../features/gallery/presentation/screens/trip_gallery_screen.dart';
 import '../features/itinerary/presentation/screens/itinerary_screen.dart';
@@ -10,6 +12,7 @@ import '../features/sync/presentation/widgets/join_trip_dialog.dart';
 import '../features/trips/presentation/screens/trip_detail_scaffold.dart';
 import '../features/trips/presentation/screens/trip_edit_screen.dart';
 import '../features/trips/presentation/screens/trip_list_screen.dart';
+import '../features/trips/presentation/screens/trip_plan_hub_screen.dart';
 import '../features/trips/presentation/screens/trip_setup_screen.dart';
 
 /// App router configuration with go_router.
@@ -106,6 +109,32 @@ final appRouter = GoRouter(
               builder: (context, state) {
                 final tripId = state.pathParameters['id']!;
                 return TripPlacesScreen(tripId: tripId);
+              },
+            ),
+            GoRoute(
+              path: 'checklists',
+              builder: (context, state) {
+                final tripId = state.pathParameters['id']!;
+                return TripChecklistScreen(tripId: tripId);
+              },
+            ),
+            GoRoute(
+              path: 'bookings',
+              builder: (context, state) {
+                final tripId = state.pathParameters['id']!;
+                return TripBookingsScreen(tripId: tripId);
+              },
+            ),
+            GoRoute(
+              path: 'plan',
+              builder: (context, state) {
+                final tripId = state.pathParameters['id']!;
+                final tab =
+                    int.tryParse(state.uri.queryParameters['tab'] ?? '0') ?? 0;
+                return TripPlanHubScreen(
+                  tripId: tripId,
+                  initialTabIndex: tab,
+                );
               },
             ),
             GoRoute(
