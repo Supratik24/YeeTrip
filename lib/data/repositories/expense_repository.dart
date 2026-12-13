@@ -39,6 +39,7 @@ abstract class ExpenseRepository {
     String? originalCurrency,
     int? originalAmountPaise,
     double? exchangeRate,
+    bool isPersonal = false,
   });
   Future<void> updateExpense({
     required String expenseId,
@@ -57,6 +58,7 @@ abstract class ExpenseRepository {
     int? originalAmountPaise,
     double? exchangeRate,
     bool clearOriginalCurrency = false,
+    bool? isPersonal,
   });
   Future<void> deleteExpense(String expenseId);
 }
@@ -159,6 +161,7 @@ class DriftExpenseRepository implements ExpenseRepository {
     String? originalCurrency,
     int? originalAmountPaise,
     double? exchangeRate,
+    bool isPersonal = false,
   }) async {
     // Non-negotiable rule 3: splits must sum EXACTLY to the expense amount in paise.
     final totalSplitPaise =
@@ -195,6 +198,7 @@ class DriftExpenseRepository implements ExpenseRepository {
               originalCurrency: Value(originalCurrency),
               originalAmountPaise: Value(originalAmountPaise),
               exchangeRate: Value(exchangeRate),
+              isPersonal: Value(isPersonal),
             ),
           );
 
@@ -227,6 +231,7 @@ class DriftExpenseRepository implements ExpenseRepository {
         'originalCurrency': ?originalCurrency,
         'originalAmountPaise': ?originalAmountPaise,
         'exchangeRate': ?exchangeRate,
+        if (isPersonal) 'isPersonal': true,
         'createdAt': createdAt.toUtc().toIso8601String(),
         'splits': splits
             .map((s) => {
@@ -258,6 +263,7 @@ class DriftExpenseRepository implements ExpenseRepository {
     int? originalAmountPaise,
     double? exchangeRate,
     bool clearOriginalCurrency = false,
+    bool? isPersonal,
   }) async {
     final totalSplitPaise =
         splits.fold<int>(0, (sum, s) => sum + s.sharePaise);
@@ -305,6 +311,8 @@ class DriftExpenseRepository implements ExpenseRepository {
               : (exchangeRate != null
                   ? Value(exchangeRate)
                   : const Value.absent()),
+          isPersonal:
+              isPersonal != null ? Value(isPersonal) : const Value.absent(),
         ),
       );
 
@@ -348,6 +356,7 @@ class DriftExpenseRepository implements ExpenseRepository {
             'originalAmountPaise': updated.originalAmountPaise,
           if (updated.exchangeRate != null)
             'exchangeRate': updated.exchangeRate,
+          if (updated.isPersonal) 'isPersonal': true,
           'createdAt': updated.createdAt.toUtc().toIso8601String(),
           'splits': splits
               .map((s) => {
@@ -433,6 +442,7 @@ class DriftExpenseRepository implements ExpenseRepository {
       originalCurrency: row.originalCurrency,
       originalAmountPaise: row.originalAmountPaise,
       exchangeRate: row.exchangeRate,
+      isPersonal: row.isPersonal,
       commentCount: commentStats?.totalCount ?? 0,
       openDisputeCount: commentStats?.openDisputeCount ?? 0,
     );
