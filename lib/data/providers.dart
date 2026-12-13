@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/sync/sync_models.dart';
 import '../core/sync/sync_providers.dart';
+import '../features/bookings/domain/trip_booking_model.dart';
+import '../features/checklists/domain/checklist_item_model.dart';
 import '../features/expenses/domain/expense_comment_model.dart';
 import '../features/expenses/domain/expense_model.dart';
 import '../features/expenses/domain/recurring_expense_model.dart';
@@ -14,6 +16,8 @@ import '../features/trips/domain/trip_model.dart';
 import '../features/trips/services/trip_backup_service.dart';
 import 'local/app_database.dart';
 import 'local/connection/connection.dart';
+import 'repositories/booking_repository.dart';
+import 'repositories/checklist_repository.dart';
 import 'repositories/expense_comment_repository.dart';
 import 'repositories/expense_repository.dart';
 import 'repositories/itinerary_repository.dart';
@@ -124,6 +128,20 @@ final tripPlaceRepositoryProvider = Provider<TripPlaceRepository>((ref) {
   return DriftTripPlaceRepository(db, null, engine.onLocalEntityRepositoryChange);
 });
 
+/// ChecklistRepository provider wired into [SyncEngine].
+final checklistRepositoryProvider = Provider<ChecklistRepository>((ref) {
+  final db = ref.watch(databaseProvider);
+  final engine = ref.watch(syncEngineProvider);
+  return DriftChecklistRepository(db, null, engine.onLocalEntityRepositoryChange);
+});
+
+/// BookingRepository provider wired into [SyncEngine].
+final bookingRepositoryProvider = Provider<BookingRepository>((ref) {
+  final db = ref.watch(databaseProvider);
+  final engine = ref.watch(syncEngineProvider);
+  return DriftBookingRepository(db, null, engine.onLocalEntityRepositoryChange);
+});
+
 /// TripBackupService provider.
 final tripBackupServiceProvider = Provider<TripBackupService>((ref) {
   final db = ref.watch(databaseProvider);
@@ -183,4 +201,18 @@ final tripPlacesProvider =
     StreamProvider.family<List<TripPlaceModel>, String>((ref, tripId) {
   final repo = ref.watch(tripPlaceRepositoryProvider);
   return repo.watchPlaces(tripId);
+});
+
+/// Stream of packing list and pre-trip checklist items for a specific trip.
+final tripChecklistProvider =
+    StreamProvider.family<List<ChecklistItemModel>, String>((ref, tripId) {
+  final repo = ref.watch(checklistRepositoryProvider);
+  return repo.watchItems(tripId);
+});
+
+/// Stream of travel bookings and PNRs for a specific trip.
+final tripBookingsProvider =
+    StreamProvider.family<List<TripBookingModel>, String>((ref, tripId) {
+  final repo = ref.watch(bookingRepositoryProvider);
+  return repo.watchBookings(tripId);
 });
