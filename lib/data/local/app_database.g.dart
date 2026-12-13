@@ -123,6 +123,17 @@ class $TripsTable extends Trips with TableInfo<$TripsTable, Trip> {
     type: DriftSqlType.dateTime,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _emergencyNotesMeta = const VerificationMeta(
+    'emergencyNotes',
+  );
+  @override
+  late final GeneratedColumn<String> emergencyNotes = GeneratedColumn<String>(
+    'emergency_notes',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -136,6 +147,7 @@ class $TripsTable extends Trips with TableInfo<$TripsTable, Trip> {
     status,
     startDate,
     endDate,
+    emergencyNotes,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -231,6 +243,15 @@ class $TripsTable extends Trips with TableInfo<$TripsTable, Trip> {
         endDate.isAcceptableOrUnknown(data['end_date']!, _endDateMeta),
       );
     }
+    if (data.containsKey('emergency_notes')) {
+      context.handle(
+        _emergencyNotesMeta,
+        emergencyNotes.isAcceptableOrUnknown(
+          data['emergency_notes']!,
+          _emergencyNotesMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -284,6 +305,10 @@ class $TripsTable extends Trips with TableInfo<$TripsTable, Trip> {
         DriftSqlType.dateTime,
         data['${effectivePrefix}end_date'],
       ),
+      emergencyNotes: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}emergency_notes'],
+      ),
     );
   }
 
@@ -305,6 +330,7 @@ class Trip extends DataClass implements Insertable<Trip> {
   final String status;
   final DateTime? startDate;
   final DateTime? endDate;
+  final String? emergencyNotes;
   const Trip({
     required this.id,
     required this.name,
@@ -317,6 +343,7 @@ class Trip extends DataClass implements Insertable<Trip> {
     required this.status,
     this.startDate,
     this.endDate,
+    this.emergencyNotes,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -339,6 +366,9 @@ class Trip extends DataClass implements Insertable<Trip> {
     }
     if (!nullToAbsent || endDate != null) {
       map['end_date'] = Variable<DateTime>(endDate);
+    }
+    if (!nullToAbsent || emergencyNotes != null) {
+      map['emergency_notes'] = Variable<String>(emergencyNotes);
     }
     return map;
   }
@@ -364,6 +394,9 @@ class Trip extends DataClass implements Insertable<Trip> {
       endDate: endDate == null && nullToAbsent
           ? const Value.absent()
           : Value(endDate),
+      emergencyNotes: emergencyNotes == null && nullToAbsent
+          ? const Value.absent()
+          : Value(emergencyNotes),
     );
   }
 
@@ -384,6 +417,7 @@ class Trip extends DataClass implements Insertable<Trip> {
       status: serializer.fromJson<String>(json['status']),
       startDate: serializer.fromJson<DateTime?>(json['startDate']),
       endDate: serializer.fromJson<DateTime?>(json['endDate']),
+      emergencyNotes: serializer.fromJson<String?>(json['emergencyNotes']),
     );
   }
   @override
@@ -401,6 +435,7 @@ class Trip extends DataClass implements Insertable<Trip> {
       'status': serializer.toJson<String>(status),
       'startDate': serializer.toJson<DateTime?>(startDate),
       'endDate': serializer.toJson<DateTime?>(endDate),
+      'emergencyNotes': serializer.toJson<String?>(emergencyNotes),
     };
   }
 
@@ -416,6 +451,7 @@ class Trip extends DataClass implements Insertable<Trip> {
     String? status,
     Value<DateTime?> startDate = const Value.absent(),
     Value<DateTime?> endDate = const Value.absent(),
+    Value<String?> emergencyNotes = const Value.absent(),
   }) => Trip(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -430,6 +466,9 @@ class Trip extends DataClass implements Insertable<Trip> {
     status: status ?? this.status,
     startDate: startDate.present ? startDate.value : this.startDate,
     endDate: endDate.present ? endDate.value : this.endDate,
+    emergencyNotes: emergencyNotes.present
+        ? emergencyNotes.value
+        : this.emergencyNotes,
   );
   Trip copyWithCompanion(TripsCompanion data) {
     return Trip(
@@ -450,6 +489,9 @@ class Trip extends DataClass implements Insertable<Trip> {
       status: data.status.present ? data.status.value : this.status,
       startDate: data.startDate.present ? data.startDate.value : this.startDate,
       endDate: data.endDate.present ? data.endDate.value : this.endDate,
+      emergencyNotes: data.emergencyNotes.present
+          ? data.emergencyNotes.value
+          : this.emergencyNotes,
     );
   }
 
@@ -466,7 +508,8 @@ class Trip extends DataClass implements Insertable<Trip> {
           ..write('coverPhotoPath: $coverPhotoPath, ')
           ..write('status: $status, ')
           ..write('startDate: $startDate, ')
-          ..write('endDate: $endDate')
+          ..write('endDate: $endDate, ')
+          ..write('emergencyNotes: $emergencyNotes')
           ..write(')'))
         .toString();
   }
@@ -484,6 +527,7 @@ class Trip extends DataClass implements Insertable<Trip> {
     status,
     startDate,
     endDate,
+    emergencyNotes,
   );
   @override
   bool operator ==(Object other) =>
@@ -499,7 +543,8 @@ class Trip extends DataClass implements Insertable<Trip> {
           other.coverPhotoPath == this.coverPhotoPath &&
           other.status == this.status &&
           other.startDate == this.startDate &&
-          other.endDate == this.endDate);
+          other.endDate == this.endDate &&
+          other.emergencyNotes == this.emergencyNotes);
 }
 
 class TripsCompanion extends UpdateCompanion<Trip> {
@@ -514,6 +559,7 @@ class TripsCompanion extends UpdateCompanion<Trip> {
   final Value<String> status;
   final Value<DateTime?> startDate;
   final Value<DateTime?> endDate;
+  final Value<String?> emergencyNotes;
   final Value<int> rowid;
   const TripsCompanion({
     this.id = const Value.absent(),
@@ -527,6 +573,7 @@ class TripsCompanion extends UpdateCompanion<Trip> {
     this.status = const Value.absent(),
     this.startDate = const Value.absent(),
     this.endDate = const Value.absent(),
+    this.emergencyNotes = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   TripsCompanion.insert({
@@ -541,6 +588,7 @@ class TripsCompanion extends UpdateCompanion<Trip> {
     this.status = const Value.absent(),
     this.startDate = const Value.absent(),
     this.endDate = const Value.absent(),
+    this.emergencyNotes = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -559,6 +607,7 @@ class TripsCompanion extends UpdateCompanion<Trip> {
     Expression<String>? status,
     Expression<DateTime>? startDate,
     Expression<DateTime>? endDate,
+    Expression<String>? emergencyNotes,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -573,6 +622,7 @@ class TripsCompanion extends UpdateCompanion<Trip> {
       if (status != null) 'status': status,
       if (startDate != null) 'start_date': startDate,
       if (endDate != null) 'end_date': endDate,
+      if (emergencyNotes != null) 'emergency_notes': emergencyNotes,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -589,6 +639,7 @@ class TripsCompanion extends UpdateCompanion<Trip> {
     Value<String>? status,
     Value<DateTime?>? startDate,
     Value<DateTime?>? endDate,
+    Value<String?>? emergencyNotes,
     Value<int>? rowid,
   }) {
     return TripsCompanion(
@@ -603,6 +654,7 @@ class TripsCompanion extends UpdateCompanion<Trip> {
       status: status ?? this.status,
       startDate: startDate ?? this.startDate,
       endDate: endDate ?? this.endDate,
+      emergencyNotes: emergencyNotes ?? this.emergencyNotes,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -643,6 +695,9 @@ class TripsCompanion extends UpdateCompanion<Trip> {
     if (endDate.present) {
       map['end_date'] = Variable<DateTime>(endDate.value);
     }
+    if (emergencyNotes.present) {
+      map['emergency_notes'] = Variable<String>(emergencyNotes.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -663,6 +718,7 @@ class TripsCompanion extends UpdateCompanion<Trip> {
           ..write('status: $status, ')
           ..write('startDate: $startDate, ')
           ..write('endDate: $endDate, ')
+          ..write('emergencyNotes: $emergencyNotes, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -1531,6 +1587,21 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
     type: DriftSqlType.double,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _isPersonalMeta = const VerificationMeta(
+    'isPersonal',
+  );
+  @override
+  late final GeneratedColumn<bool> isPersonal = GeneratedColumn<bool>(
+    'is_personal',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_personal" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1549,6 +1620,7 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
     originalCurrency,
     originalAmountPaise,
     exchangeRate,
+    isPersonal,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1687,6 +1759,12 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
         ),
       );
     }
+    if (data.containsKey('is_personal')) {
+      context.handle(
+        _isPersonalMeta,
+        isPersonal.isAcceptableOrUnknown(data['is_personal']!, _isPersonalMeta),
+      );
+    }
     return context;
   }
 
@@ -1760,6 +1838,10 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
         DriftSqlType.double,
         data['${effectivePrefix}exchange_rate'],
       ),
+      isPersonal: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_personal'],
+      )!,
     );
   }
 
@@ -1786,6 +1868,7 @@ class Expense extends DataClass implements Insertable<Expense> {
   final String? originalCurrency;
   final int? originalAmountPaise;
   final double? exchangeRate;
+  final bool isPersonal;
   const Expense({
     required this.id,
     required this.tripId,
@@ -1803,6 +1886,7 @@ class Expense extends DataClass implements Insertable<Expense> {
     this.originalCurrency,
     this.originalAmountPaise,
     this.exchangeRate,
+    required this.isPersonal,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1835,6 +1919,7 @@ class Expense extends DataClass implements Insertable<Expense> {
     if (!nullToAbsent || exchangeRate != null) {
       map['exchange_rate'] = Variable<double>(exchangeRate);
     }
+    map['is_personal'] = Variable<bool>(isPersonal);
     return map;
   }
 
@@ -1868,6 +1953,7 @@ class Expense extends DataClass implements Insertable<Expense> {
       exchangeRate: exchangeRate == null && nullToAbsent
           ? const Value.absent()
           : Value(exchangeRate),
+      isPersonal: Value(isPersonal),
     );
   }
 
@@ -1895,6 +1981,7 @@ class Expense extends DataClass implements Insertable<Expense> {
         json['originalAmountPaise'],
       ),
       exchangeRate: serializer.fromJson<double?>(json['exchangeRate']),
+      isPersonal: serializer.fromJson<bool>(json['isPersonal']),
     );
   }
   @override
@@ -1917,6 +2004,7 @@ class Expense extends DataClass implements Insertable<Expense> {
       'originalCurrency': serializer.toJson<String?>(originalCurrency),
       'originalAmountPaise': serializer.toJson<int?>(originalAmountPaise),
       'exchangeRate': serializer.toJson<double?>(exchangeRate),
+      'isPersonal': serializer.toJson<bool>(isPersonal),
     };
   }
 
@@ -1937,6 +2025,7 @@ class Expense extends DataClass implements Insertable<Expense> {
     Value<String?> originalCurrency = const Value.absent(),
     Value<int?> originalAmountPaise = const Value.absent(),
     Value<double?> exchangeRate = const Value.absent(),
+    bool? isPersonal,
   }) => Expense(
     id: id ?? this.id,
     tripId: tripId ?? this.tripId,
@@ -1960,6 +2049,7 @@ class Expense extends DataClass implements Insertable<Expense> {
         ? originalAmountPaise.value
         : this.originalAmountPaise,
     exchangeRate: exchangeRate.present ? exchangeRate.value : this.exchangeRate,
+    isPersonal: isPersonal ?? this.isPersonal,
   );
   Expense copyWithCompanion(ExpensesCompanion data) {
     return Expense(
@@ -1991,6 +2081,9 @@ class Expense extends DataClass implements Insertable<Expense> {
       exchangeRate: data.exchangeRate.present
           ? data.exchangeRate.value
           : this.exchangeRate,
+      isPersonal: data.isPersonal.present
+          ? data.isPersonal.value
+          : this.isPersonal,
     );
   }
 
@@ -2012,7 +2105,8 @@ class Expense extends DataClass implements Insertable<Expense> {
           ..write('tagsJson: $tagsJson, ')
           ..write('originalCurrency: $originalCurrency, ')
           ..write('originalAmountPaise: $originalAmountPaise, ')
-          ..write('exchangeRate: $exchangeRate')
+          ..write('exchangeRate: $exchangeRate, ')
+          ..write('isPersonal: $isPersonal')
           ..write(')'))
         .toString();
   }
@@ -2035,6 +2129,7 @@ class Expense extends DataClass implements Insertable<Expense> {
     originalCurrency,
     originalAmountPaise,
     exchangeRate,
+    isPersonal,
   );
   @override
   bool operator ==(Object other) =>
@@ -2055,7 +2150,8 @@ class Expense extends DataClass implements Insertable<Expense> {
           other.tagsJson == this.tagsJson &&
           other.originalCurrency == this.originalCurrency &&
           other.originalAmountPaise == this.originalAmountPaise &&
-          other.exchangeRate == this.exchangeRate);
+          other.exchangeRate == this.exchangeRate &&
+          other.isPersonal == this.isPersonal);
 }
 
 class ExpensesCompanion extends UpdateCompanion<Expense> {
@@ -2075,6 +2171,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
   final Value<String?> originalCurrency;
   final Value<int?> originalAmountPaise;
   final Value<double?> exchangeRate;
+  final Value<bool> isPersonal;
   final Value<int> rowid;
   const ExpensesCompanion({
     this.id = const Value.absent(),
@@ -2093,6 +2190,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     this.originalCurrency = const Value.absent(),
     this.originalAmountPaise = const Value.absent(),
     this.exchangeRate = const Value.absent(),
+    this.isPersonal = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ExpensesCompanion.insert({
@@ -2112,6 +2210,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     this.originalCurrency = const Value.absent(),
     this.originalAmountPaise = const Value.absent(),
     this.exchangeRate = const Value.absent(),
+    this.isPersonal = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        tripId = Value(tripId),
@@ -2137,6 +2236,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     Expression<String>? originalCurrency,
     Expression<int>? originalAmountPaise,
     Expression<double>? exchangeRate,
+    Expression<bool>? isPersonal,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -2157,6 +2257,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
       if (originalAmountPaise != null)
         'original_amount_paise': originalAmountPaise,
       if (exchangeRate != null) 'exchange_rate': exchangeRate,
+      if (isPersonal != null) 'is_personal': isPersonal,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -2178,6 +2279,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     Value<String?>? originalCurrency,
     Value<int?>? originalAmountPaise,
     Value<double?>? exchangeRate,
+    Value<bool>? isPersonal,
     Value<int>? rowid,
   }) {
     return ExpensesCompanion(
@@ -2197,6 +2299,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
       originalCurrency: originalCurrency ?? this.originalCurrency,
       originalAmountPaise: originalAmountPaise ?? this.originalAmountPaise,
       exchangeRate: exchangeRate ?? this.exchangeRate,
+      isPersonal: isPersonal ?? this.isPersonal,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -2252,6 +2355,9 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     if (exchangeRate.present) {
       map['exchange_rate'] = Variable<double>(exchangeRate.value);
     }
+    if (isPersonal.present) {
+      map['is_personal'] = Variable<bool>(isPersonal.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2277,6 +2383,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
           ..write('originalCurrency: $originalCurrency, ')
           ..write('originalAmountPaise: $originalAmountPaise, ')
           ..write('exchangeRate: $exchangeRate, ')
+          ..write('isPersonal: $isPersonal, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -5857,6 +5964,1507 @@ class TripPlacesCompanion extends UpdateCompanion<TripPlace> {
   }
 }
 
+class $TripChecklistItemsTable extends TripChecklistItems
+    with TableInfo<$TripChecklistItemsTable, TripChecklistItem> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $TripChecklistItemsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _tripIdMeta = const VerificationMeta('tripId');
+  @override
+  late final GeneratedColumn<String> tripId = GeneratedColumn<String>(
+    'trip_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES trips (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _sectionMeta = const VerificationMeta(
+    'section',
+  );
+  @override
+  late final GeneratedColumn<String> section = GeneratedColumn<String>(
+    'section',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('packing'),
+  );
+  static const VerificationMeta _categoryMeta = const VerificationMeta(
+    'category',
+  );
+  @override
+  late final GeneratedColumn<String> category = GeneratedColumn<String>(
+    'category',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('Gear'),
+  );
+  static const VerificationMeta _assignedTravelerIdMeta =
+      const VerificationMeta('assignedTravelerId');
+  @override
+  late final GeneratedColumn<String> assignedTravelerId =
+      GeneratedColumn<String>(
+        'assigned_traveler_id',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _isSharedMeta = const VerificationMeta(
+    'isShared',
+  );
+  @override
+  late final GeneratedColumn<bool> isShared = GeneratedColumn<bool>(
+    'is_shared',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_shared" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _isDoneMeta = const VerificationMeta('isDone');
+  @override
+  late final GeneratedColumn<bool> isDone = GeneratedColumn<bool>(
+    'is_done',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_done" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _sortOrderMeta = const VerificationMeta(
+    'sortOrder',
+  );
+  @override
+  late final GeneratedColumn<int> sortOrder = GeneratedColumn<int>(
+    'sort_order',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    tripId,
+    title,
+    section,
+    category,
+    assignedTravelerId,
+    isShared,
+    isDone,
+    sortOrder,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'trip_checklist_items';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<TripChecklistItem> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('trip_id')) {
+      context.handle(
+        _tripIdMeta,
+        tripId.isAcceptableOrUnknown(data['trip_id']!, _tripIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_tripIdMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('section')) {
+      context.handle(
+        _sectionMeta,
+        section.isAcceptableOrUnknown(data['section']!, _sectionMeta),
+      );
+    }
+    if (data.containsKey('category')) {
+      context.handle(
+        _categoryMeta,
+        category.isAcceptableOrUnknown(data['category']!, _categoryMeta),
+      );
+    }
+    if (data.containsKey('assigned_traveler_id')) {
+      context.handle(
+        _assignedTravelerIdMeta,
+        assignedTravelerId.isAcceptableOrUnknown(
+          data['assigned_traveler_id']!,
+          _assignedTravelerIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('is_shared')) {
+      context.handle(
+        _isSharedMeta,
+        isShared.isAcceptableOrUnknown(data['is_shared']!, _isSharedMeta),
+      );
+    }
+    if (data.containsKey('is_done')) {
+      context.handle(
+        _isDoneMeta,
+        isDone.isAcceptableOrUnknown(data['is_done']!, _isDoneMeta),
+      );
+    }
+    if (data.containsKey('sort_order')) {
+      context.handle(
+        _sortOrderMeta,
+        sortOrder.isAcceptableOrUnknown(data['sort_order']!, _sortOrderMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  TripChecklistItem map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return TripChecklistItem(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      tripId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}trip_id'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      section: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}section'],
+      )!,
+      category: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}category'],
+      )!,
+      assignedTravelerId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}assigned_traveler_id'],
+      ),
+      isShared: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_shared'],
+      )!,
+      isDone: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_done'],
+      )!,
+      sortOrder: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sort_order'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $TripChecklistItemsTable createAlias(String alias) {
+    return $TripChecklistItemsTable(attachedDatabase, alias);
+  }
+}
+
+class TripChecklistItem extends DataClass
+    implements Insertable<TripChecklistItem> {
+  final String id;
+  final String tripId;
+  final String title;
+  final String section;
+  final String category;
+  final String? assignedTravelerId;
+  final bool isShared;
+  final bool isDone;
+  final int sortOrder;
+  final DateTime createdAt;
+  const TripChecklistItem({
+    required this.id,
+    required this.tripId,
+    required this.title,
+    required this.section,
+    required this.category,
+    this.assignedTravelerId,
+    required this.isShared,
+    required this.isDone,
+    required this.sortOrder,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['trip_id'] = Variable<String>(tripId);
+    map['title'] = Variable<String>(title);
+    map['section'] = Variable<String>(section);
+    map['category'] = Variable<String>(category);
+    if (!nullToAbsent || assignedTravelerId != null) {
+      map['assigned_traveler_id'] = Variable<String>(assignedTravelerId);
+    }
+    map['is_shared'] = Variable<bool>(isShared);
+    map['is_done'] = Variable<bool>(isDone);
+    map['sort_order'] = Variable<int>(sortOrder);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  TripChecklistItemsCompanion toCompanion(bool nullToAbsent) {
+    return TripChecklistItemsCompanion(
+      id: Value(id),
+      tripId: Value(tripId),
+      title: Value(title),
+      section: Value(section),
+      category: Value(category),
+      assignedTravelerId: assignedTravelerId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(assignedTravelerId),
+      isShared: Value(isShared),
+      isDone: Value(isDone),
+      sortOrder: Value(sortOrder),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory TripChecklistItem.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return TripChecklistItem(
+      id: serializer.fromJson<String>(json['id']),
+      tripId: serializer.fromJson<String>(json['tripId']),
+      title: serializer.fromJson<String>(json['title']),
+      section: serializer.fromJson<String>(json['section']),
+      category: serializer.fromJson<String>(json['category']),
+      assignedTravelerId: serializer.fromJson<String?>(
+        json['assignedTravelerId'],
+      ),
+      isShared: serializer.fromJson<bool>(json['isShared']),
+      isDone: serializer.fromJson<bool>(json['isDone']),
+      sortOrder: serializer.fromJson<int>(json['sortOrder']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'tripId': serializer.toJson<String>(tripId),
+      'title': serializer.toJson<String>(title),
+      'section': serializer.toJson<String>(section),
+      'category': serializer.toJson<String>(category),
+      'assignedTravelerId': serializer.toJson<String?>(assignedTravelerId),
+      'isShared': serializer.toJson<bool>(isShared),
+      'isDone': serializer.toJson<bool>(isDone),
+      'sortOrder': serializer.toJson<int>(sortOrder),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  TripChecklistItem copyWith({
+    String? id,
+    String? tripId,
+    String? title,
+    String? section,
+    String? category,
+    Value<String?> assignedTravelerId = const Value.absent(),
+    bool? isShared,
+    bool? isDone,
+    int? sortOrder,
+    DateTime? createdAt,
+  }) => TripChecklistItem(
+    id: id ?? this.id,
+    tripId: tripId ?? this.tripId,
+    title: title ?? this.title,
+    section: section ?? this.section,
+    category: category ?? this.category,
+    assignedTravelerId: assignedTravelerId.present
+        ? assignedTravelerId.value
+        : this.assignedTravelerId,
+    isShared: isShared ?? this.isShared,
+    isDone: isDone ?? this.isDone,
+    sortOrder: sortOrder ?? this.sortOrder,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  TripChecklistItem copyWithCompanion(TripChecklistItemsCompanion data) {
+    return TripChecklistItem(
+      id: data.id.present ? data.id.value : this.id,
+      tripId: data.tripId.present ? data.tripId.value : this.tripId,
+      title: data.title.present ? data.title.value : this.title,
+      section: data.section.present ? data.section.value : this.section,
+      category: data.category.present ? data.category.value : this.category,
+      assignedTravelerId: data.assignedTravelerId.present
+          ? data.assignedTravelerId.value
+          : this.assignedTravelerId,
+      isShared: data.isShared.present ? data.isShared.value : this.isShared,
+      isDone: data.isDone.present ? data.isDone.value : this.isDone,
+      sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TripChecklistItem(')
+          ..write('id: $id, ')
+          ..write('tripId: $tripId, ')
+          ..write('title: $title, ')
+          ..write('section: $section, ')
+          ..write('category: $category, ')
+          ..write('assignedTravelerId: $assignedTravelerId, ')
+          ..write('isShared: $isShared, ')
+          ..write('isDone: $isDone, ')
+          ..write('sortOrder: $sortOrder, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    tripId,
+    title,
+    section,
+    category,
+    assignedTravelerId,
+    isShared,
+    isDone,
+    sortOrder,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is TripChecklistItem &&
+          other.id == this.id &&
+          other.tripId == this.tripId &&
+          other.title == this.title &&
+          other.section == this.section &&
+          other.category == this.category &&
+          other.assignedTravelerId == this.assignedTravelerId &&
+          other.isShared == this.isShared &&
+          other.isDone == this.isDone &&
+          other.sortOrder == this.sortOrder &&
+          other.createdAt == this.createdAt);
+}
+
+class TripChecklistItemsCompanion extends UpdateCompanion<TripChecklistItem> {
+  final Value<String> id;
+  final Value<String> tripId;
+  final Value<String> title;
+  final Value<String> section;
+  final Value<String> category;
+  final Value<String?> assignedTravelerId;
+  final Value<bool> isShared;
+  final Value<bool> isDone;
+  final Value<int> sortOrder;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const TripChecklistItemsCompanion({
+    this.id = const Value.absent(),
+    this.tripId = const Value.absent(),
+    this.title = const Value.absent(),
+    this.section = const Value.absent(),
+    this.category = const Value.absent(),
+    this.assignedTravelerId = const Value.absent(),
+    this.isShared = const Value.absent(),
+    this.isDone = const Value.absent(),
+    this.sortOrder = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  TripChecklistItemsCompanion.insert({
+    required String id,
+    required String tripId,
+    required String title,
+    this.section = const Value.absent(),
+    this.category = const Value.absent(),
+    this.assignedTravelerId = const Value.absent(),
+    this.isShared = const Value.absent(),
+    this.isDone = const Value.absent(),
+    this.sortOrder = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       tripId = Value(tripId),
+       title = Value(title),
+       createdAt = Value(createdAt);
+  static Insertable<TripChecklistItem> custom({
+    Expression<String>? id,
+    Expression<String>? tripId,
+    Expression<String>? title,
+    Expression<String>? section,
+    Expression<String>? category,
+    Expression<String>? assignedTravelerId,
+    Expression<bool>? isShared,
+    Expression<bool>? isDone,
+    Expression<int>? sortOrder,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (tripId != null) 'trip_id': tripId,
+      if (title != null) 'title': title,
+      if (section != null) 'section': section,
+      if (category != null) 'category': category,
+      if (assignedTravelerId != null)
+        'assigned_traveler_id': assignedTravelerId,
+      if (isShared != null) 'is_shared': isShared,
+      if (isDone != null) 'is_done': isDone,
+      if (sortOrder != null) 'sort_order': sortOrder,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  TripChecklistItemsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? tripId,
+    Value<String>? title,
+    Value<String>? section,
+    Value<String>? category,
+    Value<String?>? assignedTravelerId,
+    Value<bool>? isShared,
+    Value<bool>? isDone,
+    Value<int>? sortOrder,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return TripChecklistItemsCompanion(
+      id: id ?? this.id,
+      tripId: tripId ?? this.tripId,
+      title: title ?? this.title,
+      section: section ?? this.section,
+      category: category ?? this.category,
+      assignedTravelerId: assignedTravelerId ?? this.assignedTravelerId,
+      isShared: isShared ?? this.isShared,
+      isDone: isDone ?? this.isDone,
+      sortOrder: sortOrder ?? this.sortOrder,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (tripId.present) {
+      map['trip_id'] = Variable<String>(tripId.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (section.present) {
+      map['section'] = Variable<String>(section.value);
+    }
+    if (category.present) {
+      map['category'] = Variable<String>(category.value);
+    }
+    if (assignedTravelerId.present) {
+      map['assigned_traveler_id'] = Variable<String>(assignedTravelerId.value);
+    }
+    if (isShared.present) {
+      map['is_shared'] = Variable<bool>(isShared.value);
+    }
+    if (isDone.present) {
+      map['is_done'] = Variable<bool>(isDone.value);
+    }
+    if (sortOrder.present) {
+      map['sort_order'] = Variable<int>(sortOrder.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TripChecklistItemsCompanion(')
+          ..write('id: $id, ')
+          ..write('tripId: $tripId, ')
+          ..write('title: $title, ')
+          ..write('section: $section, ')
+          ..write('category: $category, ')
+          ..write('assignedTravelerId: $assignedTravelerId, ')
+          ..write('isShared: $isShared, ')
+          ..write('isDone: $isDone, ')
+          ..write('sortOrder: $sortOrder, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $TripBookingsTable extends TripBookings
+    with TableInfo<$TripBookingsTable, TripBooking> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $TripBookingsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _tripIdMeta = const VerificationMeta('tripId');
+  @override
+  late final GeneratedColumn<String> tripId = GeneratedColumn<String>(
+    'trip_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES trips (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _bookingTypeMeta = const VerificationMeta(
+    'bookingType',
+  );
+  @override
+  late final GeneratedColumn<String> bookingType = GeneratedColumn<String>(
+    'booking_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('flight'),
+  );
+  static const VerificationMeta _confirmationCodeMeta = const VerificationMeta(
+    'confirmationCode',
+  );
+  @override
+  late final GeneratedColumn<String> confirmationCode = GeneratedColumn<String>(
+    'confirmation_code',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _providerNameMeta = const VerificationMeta(
+    'providerName',
+  );
+  @override
+  late final GeneratedColumn<String> providerName = GeneratedColumn<String>(
+    'provider_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _locationMeta = const VerificationMeta(
+    'location',
+  );
+  @override
+  late final GeneratedColumn<String> location = GeneratedColumn<String>(
+    'location',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _startAtMeta = const VerificationMeta(
+    'startAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> startAt = GeneratedColumn<DateTime>(
+    'start_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _endAtMeta = const VerificationMeta('endAt');
+  @override
+  late final GeneratedColumn<DateTime> endAt = GeneratedColumn<DateTime>(
+    'end_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _cancellationDeadlineMeta =
+      const VerificationMeta('cancellationDeadline');
+  @override
+  late final GeneratedColumn<DateTime> cancellationDeadline =
+      GeneratedColumn<DateTime>(
+        'cancellation_deadline',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _amountPaiseMeta = const VerificationMeta(
+    'amountPaise',
+  );
+  @override
+  late final GeneratedColumn<int> amountPaise = GeneratedColumn<int>(
+    'amount_paise',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _attachmentPathMeta = const VerificationMeta(
+    'attachmentPath',
+  );
+  @override
+  late final GeneratedColumn<String> attachmentPath = GeneratedColumn<String>(
+    'attachment_path',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _notesMeta = const VerificationMeta('notes');
+  @override
+  late final GeneratedColumn<String> notes = GeneratedColumn<String>(
+    'notes',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _dayNumberMeta = const VerificationMeta(
+    'dayNumber',
+  );
+  @override
+  late final GeneratedColumn<int> dayNumber = GeneratedColumn<int>(
+    'day_number',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(1),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    tripId,
+    title,
+    bookingType,
+    confirmationCode,
+    providerName,
+    location,
+    startAt,
+    endAt,
+    cancellationDeadline,
+    amountPaise,
+    attachmentPath,
+    notes,
+    dayNumber,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'trip_bookings';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<TripBooking> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('trip_id')) {
+      context.handle(
+        _tripIdMeta,
+        tripId.isAcceptableOrUnknown(data['trip_id']!, _tripIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_tripIdMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('booking_type')) {
+      context.handle(
+        _bookingTypeMeta,
+        bookingType.isAcceptableOrUnknown(
+          data['booking_type']!,
+          _bookingTypeMeta,
+        ),
+      );
+    }
+    if (data.containsKey('confirmation_code')) {
+      context.handle(
+        _confirmationCodeMeta,
+        confirmationCode.isAcceptableOrUnknown(
+          data['confirmation_code']!,
+          _confirmationCodeMeta,
+        ),
+      );
+    }
+    if (data.containsKey('provider_name')) {
+      context.handle(
+        _providerNameMeta,
+        providerName.isAcceptableOrUnknown(
+          data['provider_name']!,
+          _providerNameMeta,
+        ),
+      );
+    }
+    if (data.containsKey('location')) {
+      context.handle(
+        _locationMeta,
+        location.isAcceptableOrUnknown(data['location']!, _locationMeta),
+      );
+    }
+    if (data.containsKey('start_at')) {
+      context.handle(
+        _startAtMeta,
+        startAt.isAcceptableOrUnknown(data['start_at']!, _startAtMeta),
+      );
+    }
+    if (data.containsKey('end_at')) {
+      context.handle(
+        _endAtMeta,
+        endAt.isAcceptableOrUnknown(data['end_at']!, _endAtMeta),
+      );
+    }
+    if (data.containsKey('cancellation_deadline')) {
+      context.handle(
+        _cancellationDeadlineMeta,
+        cancellationDeadline.isAcceptableOrUnknown(
+          data['cancellation_deadline']!,
+          _cancellationDeadlineMeta,
+        ),
+      );
+    }
+    if (data.containsKey('amount_paise')) {
+      context.handle(
+        _amountPaiseMeta,
+        amountPaise.isAcceptableOrUnknown(
+          data['amount_paise']!,
+          _amountPaiseMeta,
+        ),
+      );
+    }
+    if (data.containsKey('attachment_path')) {
+      context.handle(
+        _attachmentPathMeta,
+        attachmentPath.isAcceptableOrUnknown(
+          data['attachment_path']!,
+          _attachmentPathMeta,
+        ),
+      );
+    }
+    if (data.containsKey('notes')) {
+      context.handle(
+        _notesMeta,
+        notes.isAcceptableOrUnknown(data['notes']!, _notesMeta),
+      );
+    }
+    if (data.containsKey('day_number')) {
+      context.handle(
+        _dayNumberMeta,
+        dayNumber.isAcceptableOrUnknown(data['day_number']!, _dayNumberMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  TripBooking map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return TripBooking(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      tripId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}trip_id'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      bookingType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}booking_type'],
+      )!,
+      confirmationCode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}confirmation_code'],
+      ),
+      providerName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}provider_name'],
+      ),
+      location: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}location'],
+      ),
+      startAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}start_at'],
+      ),
+      endAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}end_at'],
+      ),
+      cancellationDeadline: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}cancellation_deadline'],
+      ),
+      amountPaise: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}amount_paise'],
+      )!,
+      attachmentPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}attachment_path'],
+      ),
+      notes: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}notes'],
+      ),
+      dayNumber: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}day_number'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $TripBookingsTable createAlias(String alias) {
+    return $TripBookingsTable(attachedDatabase, alias);
+  }
+}
+
+class TripBooking extends DataClass implements Insertable<TripBooking> {
+  final String id;
+  final String tripId;
+  final String title;
+  final String bookingType;
+  final String? confirmationCode;
+  final String? providerName;
+  final String? location;
+  final DateTime? startAt;
+  final DateTime? endAt;
+  final DateTime? cancellationDeadline;
+  final int amountPaise;
+  final String? attachmentPath;
+  final String? notes;
+  final int dayNumber;
+  final DateTime createdAt;
+  const TripBooking({
+    required this.id,
+    required this.tripId,
+    required this.title,
+    required this.bookingType,
+    this.confirmationCode,
+    this.providerName,
+    this.location,
+    this.startAt,
+    this.endAt,
+    this.cancellationDeadline,
+    required this.amountPaise,
+    this.attachmentPath,
+    this.notes,
+    required this.dayNumber,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['trip_id'] = Variable<String>(tripId);
+    map['title'] = Variable<String>(title);
+    map['booking_type'] = Variable<String>(bookingType);
+    if (!nullToAbsent || confirmationCode != null) {
+      map['confirmation_code'] = Variable<String>(confirmationCode);
+    }
+    if (!nullToAbsent || providerName != null) {
+      map['provider_name'] = Variable<String>(providerName);
+    }
+    if (!nullToAbsent || location != null) {
+      map['location'] = Variable<String>(location);
+    }
+    if (!nullToAbsent || startAt != null) {
+      map['start_at'] = Variable<DateTime>(startAt);
+    }
+    if (!nullToAbsent || endAt != null) {
+      map['end_at'] = Variable<DateTime>(endAt);
+    }
+    if (!nullToAbsent || cancellationDeadline != null) {
+      map['cancellation_deadline'] = Variable<DateTime>(cancellationDeadline);
+    }
+    map['amount_paise'] = Variable<int>(amountPaise);
+    if (!nullToAbsent || attachmentPath != null) {
+      map['attachment_path'] = Variable<String>(attachmentPath);
+    }
+    if (!nullToAbsent || notes != null) {
+      map['notes'] = Variable<String>(notes);
+    }
+    map['day_number'] = Variable<int>(dayNumber);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  TripBookingsCompanion toCompanion(bool nullToAbsent) {
+    return TripBookingsCompanion(
+      id: Value(id),
+      tripId: Value(tripId),
+      title: Value(title),
+      bookingType: Value(bookingType),
+      confirmationCode: confirmationCode == null && nullToAbsent
+          ? const Value.absent()
+          : Value(confirmationCode),
+      providerName: providerName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(providerName),
+      location: location == null && nullToAbsent
+          ? const Value.absent()
+          : Value(location),
+      startAt: startAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(startAt),
+      endAt: endAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(endAt),
+      cancellationDeadline: cancellationDeadline == null && nullToAbsent
+          ? const Value.absent()
+          : Value(cancellationDeadline),
+      amountPaise: Value(amountPaise),
+      attachmentPath: attachmentPath == null && nullToAbsent
+          ? const Value.absent()
+          : Value(attachmentPath),
+      notes: notes == null && nullToAbsent
+          ? const Value.absent()
+          : Value(notes),
+      dayNumber: Value(dayNumber),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory TripBooking.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return TripBooking(
+      id: serializer.fromJson<String>(json['id']),
+      tripId: serializer.fromJson<String>(json['tripId']),
+      title: serializer.fromJson<String>(json['title']),
+      bookingType: serializer.fromJson<String>(json['bookingType']),
+      confirmationCode: serializer.fromJson<String?>(json['confirmationCode']),
+      providerName: serializer.fromJson<String?>(json['providerName']),
+      location: serializer.fromJson<String?>(json['location']),
+      startAt: serializer.fromJson<DateTime?>(json['startAt']),
+      endAt: serializer.fromJson<DateTime?>(json['endAt']),
+      cancellationDeadline: serializer.fromJson<DateTime?>(
+        json['cancellationDeadline'],
+      ),
+      amountPaise: serializer.fromJson<int>(json['amountPaise']),
+      attachmentPath: serializer.fromJson<String?>(json['attachmentPath']),
+      notes: serializer.fromJson<String?>(json['notes']),
+      dayNumber: serializer.fromJson<int>(json['dayNumber']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'tripId': serializer.toJson<String>(tripId),
+      'title': serializer.toJson<String>(title),
+      'bookingType': serializer.toJson<String>(bookingType),
+      'confirmationCode': serializer.toJson<String?>(confirmationCode),
+      'providerName': serializer.toJson<String?>(providerName),
+      'location': serializer.toJson<String?>(location),
+      'startAt': serializer.toJson<DateTime?>(startAt),
+      'endAt': serializer.toJson<DateTime?>(endAt),
+      'cancellationDeadline': serializer.toJson<DateTime?>(
+        cancellationDeadline,
+      ),
+      'amountPaise': serializer.toJson<int>(amountPaise),
+      'attachmentPath': serializer.toJson<String?>(attachmentPath),
+      'notes': serializer.toJson<String?>(notes),
+      'dayNumber': serializer.toJson<int>(dayNumber),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  TripBooking copyWith({
+    String? id,
+    String? tripId,
+    String? title,
+    String? bookingType,
+    Value<String?> confirmationCode = const Value.absent(),
+    Value<String?> providerName = const Value.absent(),
+    Value<String?> location = const Value.absent(),
+    Value<DateTime?> startAt = const Value.absent(),
+    Value<DateTime?> endAt = const Value.absent(),
+    Value<DateTime?> cancellationDeadline = const Value.absent(),
+    int? amountPaise,
+    Value<String?> attachmentPath = const Value.absent(),
+    Value<String?> notes = const Value.absent(),
+    int? dayNumber,
+    DateTime? createdAt,
+  }) => TripBooking(
+    id: id ?? this.id,
+    tripId: tripId ?? this.tripId,
+    title: title ?? this.title,
+    bookingType: bookingType ?? this.bookingType,
+    confirmationCode: confirmationCode.present
+        ? confirmationCode.value
+        : this.confirmationCode,
+    providerName: providerName.present ? providerName.value : this.providerName,
+    location: location.present ? location.value : this.location,
+    startAt: startAt.present ? startAt.value : this.startAt,
+    endAt: endAt.present ? endAt.value : this.endAt,
+    cancellationDeadline: cancellationDeadline.present
+        ? cancellationDeadline.value
+        : this.cancellationDeadline,
+    amountPaise: amountPaise ?? this.amountPaise,
+    attachmentPath: attachmentPath.present
+        ? attachmentPath.value
+        : this.attachmentPath,
+    notes: notes.present ? notes.value : this.notes,
+    dayNumber: dayNumber ?? this.dayNumber,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  TripBooking copyWithCompanion(TripBookingsCompanion data) {
+    return TripBooking(
+      id: data.id.present ? data.id.value : this.id,
+      tripId: data.tripId.present ? data.tripId.value : this.tripId,
+      title: data.title.present ? data.title.value : this.title,
+      bookingType: data.bookingType.present
+          ? data.bookingType.value
+          : this.bookingType,
+      confirmationCode: data.confirmationCode.present
+          ? data.confirmationCode.value
+          : this.confirmationCode,
+      providerName: data.providerName.present
+          ? data.providerName.value
+          : this.providerName,
+      location: data.location.present ? data.location.value : this.location,
+      startAt: data.startAt.present ? data.startAt.value : this.startAt,
+      endAt: data.endAt.present ? data.endAt.value : this.endAt,
+      cancellationDeadline: data.cancellationDeadline.present
+          ? data.cancellationDeadline.value
+          : this.cancellationDeadline,
+      amountPaise: data.amountPaise.present
+          ? data.amountPaise.value
+          : this.amountPaise,
+      attachmentPath: data.attachmentPath.present
+          ? data.attachmentPath.value
+          : this.attachmentPath,
+      notes: data.notes.present ? data.notes.value : this.notes,
+      dayNumber: data.dayNumber.present ? data.dayNumber.value : this.dayNumber,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TripBooking(')
+          ..write('id: $id, ')
+          ..write('tripId: $tripId, ')
+          ..write('title: $title, ')
+          ..write('bookingType: $bookingType, ')
+          ..write('confirmationCode: $confirmationCode, ')
+          ..write('providerName: $providerName, ')
+          ..write('location: $location, ')
+          ..write('startAt: $startAt, ')
+          ..write('endAt: $endAt, ')
+          ..write('cancellationDeadline: $cancellationDeadline, ')
+          ..write('amountPaise: $amountPaise, ')
+          ..write('attachmentPath: $attachmentPath, ')
+          ..write('notes: $notes, ')
+          ..write('dayNumber: $dayNumber, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    tripId,
+    title,
+    bookingType,
+    confirmationCode,
+    providerName,
+    location,
+    startAt,
+    endAt,
+    cancellationDeadline,
+    amountPaise,
+    attachmentPath,
+    notes,
+    dayNumber,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is TripBooking &&
+          other.id == this.id &&
+          other.tripId == this.tripId &&
+          other.title == this.title &&
+          other.bookingType == this.bookingType &&
+          other.confirmationCode == this.confirmationCode &&
+          other.providerName == this.providerName &&
+          other.location == this.location &&
+          other.startAt == this.startAt &&
+          other.endAt == this.endAt &&
+          other.cancellationDeadline == this.cancellationDeadline &&
+          other.amountPaise == this.amountPaise &&
+          other.attachmentPath == this.attachmentPath &&
+          other.notes == this.notes &&
+          other.dayNumber == this.dayNumber &&
+          other.createdAt == this.createdAt);
+}
+
+class TripBookingsCompanion extends UpdateCompanion<TripBooking> {
+  final Value<String> id;
+  final Value<String> tripId;
+  final Value<String> title;
+  final Value<String> bookingType;
+  final Value<String?> confirmationCode;
+  final Value<String?> providerName;
+  final Value<String?> location;
+  final Value<DateTime?> startAt;
+  final Value<DateTime?> endAt;
+  final Value<DateTime?> cancellationDeadline;
+  final Value<int> amountPaise;
+  final Value<String?> attachmentPath;
+  final Value<String?> notes;
+  final Value<int> dayNumber;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const TripBookingsCompanion({
+    this.id = const Value.absent(),
+    this.tripId = const Value.absent(),
+    this.title = const Value.absent(),
+    this.bookingType = const Value.absent(),
+    this.confirmationCode = const Value.absent(),
+    this.providerName = const Value.absent(),
+    this.location = const Value.absent(),
+    this.startAt = const Value.absent(),
+    this.endAt = const Value.absent(),
+    this.cancellationDeadline = const Value.absent(),
+    this.amountPaise = const Value.absent(),
+    this.attachmentPath = const Value.absent(),
+    this.notes = const Value.absent(),
+    this.dayNumber = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  TripBookingsCompanion.insert({
+    required String id,
+    required String tripId,
+    required String title,
+    this.bookingType = const Value.absent(),
+    this.confirmationCode = const Value.absent(),
+    this.providerName = const Value.absent(),
+    this.location = const Value.absent(),
+    this.startAt = const Value.absent(),
+    this.endAt = const Value.absent(),
+    this.cancellationDeadline = const Value.absent(),
+    this.amountPaise = const Value.absent(),
+    this.attachmentPath = const Value.absent(),
+    this.notes = const Value.absent(),
+    this.dayNumber = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       tripId = Value(tripId),
+       title = Value(title),
+       createdAt = Value(createdAt);
+  static Insertable<TripBooking> custom({
+    Expression<String>? id,
+    Expression<String>? tripId,
+    Expression<String>? title,
+    Expression<String>? bookingType,
+    Expression<String>? confirmationCode,
+    Expression<String>? providerName,
+    Expression<String>? location,
+    Expression<DateTime>? startAt,
+    Expression<DateTime>? endAt,
+    Expression<DateTime>? cancellationDeadline,
+    Expression<int>? amountPaise,
+    Expression<String>? attachmentPath,
+    Expression<String>? notes,
+    Expression<int>? dayNumber,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (tripId != null) 'trip_id': tripId,
+      if (title != null) 'title': title,
+      if (bookingType != null) 'booking_type': bookingType,
+      if (confirmationCode != null) 'confirmation_code': confirmationCode,
+      if (providerName != null) 'provider_name': providerName,
+      if (location != null) 'location': location,
+      if (startAt != null) 'start_at': startAt,
+      if (endAt != null) 'end_at': endAt,
+      if (cancellationDeadline != null)
+        'cancellation_deadline': cancellationDeadline,
+      if (amountPaise != null) 'amount_paise': amountPaise,
+      if (attachmentPath != null) 'attachment_path': attachmentPath,
+      if (notes != null) 'notes': notes,
+      if (dayNumber != null) 'day_number': dayNumber,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  TripBookingsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? tripId,
+    Value<String>? title,
+    Value<String>? bookingType,
+    Value<String?>? confirmationCode,
+    Value<String?>? providerName,
+    Value<String?>? location,
+    Value<DateTime?>? startAt,
+    Value<DateTime?>? endAt,
+    Value<DateTime?>? cancellationDeadline,
+    Value<int>? amountPaise,
+    Value<String?>? attachmentPath,
+    Value<String?>? notes,
+    Value<int>? dayNumber,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return TripBookingsCompanion(
+      id: id ?? this.id,
+      tripId: tripId ?? this.tripId,
+      title: title ?? this.title,
+      bookingType: bookingType ?? this.bookingType,
+      confirmationCode: confirmationCode ?? this.confirmationCode,
+      providerName: providerName ?? this.providerName,
+      location: location ?? this.location,
+      startAt: startAt ?? this.startAt,
+      endAt: endAt ?? this.endAt,
+      cancellationDeadline: cancellationDeadline ?? this.cancellationDeadline,
+      amountPaise: amountPaise ?? this.amountPaise,
+      attachmentPath: attachmentPath ?? this.attachmentPath,
+      notes: notes ?? this.notes,
+      dayNumber: dayNumber ?? this.dayNumber,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (tripId.present) {
+      map['trip_id'] = Variable<String>(tripId.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (bookingType.present) {
+      map['booking_type'] = Variable<String>(bookingType.value);
+    }
+    if (confirmationCode.present) {
+      map['confirmation_code'] = Variable<String>(confirmationCode.value);
+    }
+    if (providerName.present) {
+      map['provider_name'] = Variable<String>(providerName.value);
+    }
+    if (location.present) {
+      map['location'] = Variable<String>(location.value);
+    }
+    if (startAt.present) {
+      map['start_at'] = Variable<DateTime>(startAt.value);
+    }
+    if (endAt.present) {
+      map['end_at'] = Variable<DateTime>(endAt.value);
+    }
+    if (cancellationDeadline.present) {
+      map['cancellation_deadline'] = Variable<DateTime>(
+        cancellationDeadline.value,
+      );
+    }
+    if (amountPaise.present) {
+      map['amount_paise'] = Variable<int>(amountPaise.value);
+    }
+    if (attachmentPath.present) {
+      map['attachment_path'] = Variable<String>(attachmentPath.value);
+    }
+    if (notes.present) {
+      map['notes'] = Variable<String>(notes.value);
+    }
+    if (dayNumber.present) {
+      map['day_number'] = Variable<int>(dayNumber.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TripBookingsCompanion(')
+          ..write('id: $id, ')
+          ..write('tripId: $tripId, ')
+          ..write('title: $title, ')
+          ..write('bookingType: $bookingType, ')
+          ..write('confirmationCode: $confirmationCode, ')
+          ..write('providerName: $providerName, ')
+          ..write('location: $location, ')
+          ..write('startAt: $startAt, ')
+          ..write('endAt: $endAt, ')
+          ..write('cancellationDeadline: $cancellationDeadline, ')
+          ..write('amountPaise: $amountPaise, ')
+          ..write('attachmentPath: $attachmentPath, ')
+          ..write('notes: $notes, ')
+          ..write('dayNumber: $dayNumber, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -5874,6 +7482,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $RecurringExpensesTable recurringExpenses =
       $RecurringExpensesTable(this);
   late final $TripPlacesTable tripPlaces = $TripPlacesTable(this);
+  late final $TripChecklistItemsTable tripChecklistItems =
+      $TripChecklistItemsTable(this);
+  late final $TripBookingsTable tripBookings = $TripBookingsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -5889,6 +7500,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     tripPhotos,
     recurringExpenses,
     tripPlaces,
+    tripChecklistItems,
+    tripBookings,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -5983,6 +7596,20 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       ),
       result: [TableUpdate('trip_places', kind: UpdateKind.delete)],
     ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'trips',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('trip_checklist_items', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'trips',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('trip_bookings', kind: UpdateKind.delete)],
+    ),
   ]);
 }
 
@@ -5998,6 +7625,7 @@ typedef $$TripsTableCreateCompanionBuilder = TripsCompanion Function({
   Value<String> status,
   Value<DateTime?> startDate,
   Value<DateTime?> endDate,
+  Value<String?> emergencyNotes,
   Value<int> rowid,
 });
 typedef $$TripsTableUpdateCompanionBuilder = TripsCompanion Function({
@@ -6012,6 +7640,7 @@ typedef $$TripsTableUpdateCompanionBuilder = TripsCompanion Function({
   Value<String> status,
   Value<DateTime?> startDate,
   Value<DateTime?> endDate,
+  Value<String?> emergencyNotes,
   Value<int> rowid,
 });
 
@@ -6174,6 +7803,45 @@ final class $$TripsTableReferences
       manager.$state.copyWith(prefetchedData: cache),
     );
   }
+
+  static MultiTypedResultKey<$TripChecklistItemsTable, List<TripChecklistItem>>
+  _tripChecklistItemsRefsTable(_$AppDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.tripChecklistItems,
+        aliasName: 'trips__id__trip_checklist_items__trip_id',
+      );
+
+  $$TripChecklistItemsTableProcessedTableManager get tripChecklistItemsRefs {
+    final manager = $$TripChecklistItemsTableTableManager(
+      $_db,
+      $_db.tripChecklistItems,
+    ).filter((f) => f.tripId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _tripChecklistItemsRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$TripBookingsTable, List<TripBooking>>
+  _tripBookingsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.tripBookings,
+    aliasName: 'trips__id__trip_bookings__trip_id',
+  );
+
+  $$TripBookingsTableProcessedTableManager get tripBookingsRefs {
+    final manager = $$TripBookingsTableTableManager(
+      $_db,
+      $_db.tripBookings,
+    ).filter((f) => f.tripId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_tripBookingsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
 }
 
 class $$TripsTableFilterComposer extends Composer<_$AppDatabase, $TripsTable> {
@@ -6236,6 +7904,11 @@ class $$TripsTableFilterComposer extends Composer<_$AppDatabase, $TripsTable> {
 
   ColumnFilters<DateTime> get endDate => $composableBuilder(
     column: $table.endDate,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get emergencyNotes => $composableBuilder(
+    column: $table.emergencyNotes,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6438,6 +8111,56 @@ class $$TripsTableFilterComposer extends Composer<_$AppDatabase, $TripsTable> {
     );
     return f(composer);
   }
+
+  Expression<bool> tripChecklistItemsRefs(
+    Expression<bool> Function($$TripChecklistItemsTableFilterComposer f) f,
+  ) {
+    final $$TripChecklistItemsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.tripChecklistItems,
+      getReferencedColumn: (t) => t.tripId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TripChecklistItemsTableFilterComposer(
+            $db: $db,
+            $table: $db.tripChecklistItems,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> tripBookingsRefs(
+    Expression<bool> Function($$TripBookingsTableFilterComposer f) f,
+  ) {
+    final $$TripBookingsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.tripBookings,
+      getReferencedColumn: (t) => t.tripId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TripBookingsTableFilterComposer(
+            $db: $db,
+            $table: $db.tripBookings,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$TripsTableOrderingComposer
@@ -6503,6 +8226,11 @@ class $$TripsTableOrderingComposer
     column: $table.endDate,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get emergencyNotes => $composableBuilder(
+    column: $table.emergencyNotes,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$TripsTableAnnotationComposer
@@ -6552,6 +8280,11 @@ class $$TripsTableAnnotationComposer
 
   GeneratedColumn<DateTime> get endDate =>
       $composableBuilder(column: $table.endDate, builder: (column) => column);
+
+  GeneratedColumn<String> get emergencyNotes => $composableBuilder(
+    column: $table.emergencyNotes,
+    builder: (column) => column,
+  );
 
   Expression<T> travelersRefs<T extends Object>(
     Expression<T> Function($$TravelersTableAnnotationComposer a) f,
@@ -6754,6 +8487,57 @@ class $$TripsTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> tripChecklistItemsRefs<T extends Object>(
+    Expression<T> Function($$TripChecklistItemsTableAnnotationComposer a) f,
+  ) {
+    final $$TripChecklistItemsTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.id,
+          referencedTable: $db.tripChecklistItems,
+          getReferencedColumn: (t) => t.tripId,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$TripChecklistItemsTableAnnotationComposer(
+                $db: $db,
+                $table: $db.tripChecklistItems,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
+
+  Expression<T> tripBookingsRefs<T extends Object>(
+    Expression<T> Function($$TripBookingsTableAnnotationComposer a) f,
+  ) {
+    final $$TripBookingsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.tripBookings,
+      getReferencedColumn: (t) => t.tripId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TripBookingsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.tripBookings,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$TripsTableTableManager
@@ -6778,6 +8562,8 @@ class $$TripsTableTableManager
             bool tripPhotosRefs,
             bool recurringExpensesRefs,
             bool tripPlacesRefs,
+            bool tripChecklistItemsRefs,
+            bool tripBookingsRefs,
           })
         > {
   $$TripsTableTableManager(_$AppDatabase db, $TripsTable table)
@@ -6804,6 +8590,7 @@ class $$TripsTableTableManager
                 Value<String> status = const Value.absent(),
                 Value<DateTime?> startDate = const Value.absent(),
                 Value<DateTime?> endDate = const Value.absent(),
+                Value<String?> emergencyNotes = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => TripsCompanion(
                 id: id,
@@ -6817,6 +8604,7 @@ class $$TripsTableTableManager
                 status: status,
                 startDate: startDate,
                 endDate: endDate,
+                emergencyNotes: emergencyNotes,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -6832,6 +8620,7 @@ class $$TripsTableTableManager
                 Value<String> status = const Value.absent(),
                 Value<DateTime?> startDate = const Value.absent(),
                 Value<DateTime?> endDate = const Value.absent(),
+                Value<String?> emergencyNotes = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => TripsCompanion.insert(
                 id: id,
@@ -6845,6 +8634,7 @@ class $$TripsTableTableManager
                 status: status,
                 startDate: startDate,
                 endDate: endDate,
+                emergencyNotes: emergencyNotes,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -6865,6 +8655,8 @@ class $$TripsTableTableManager
                 tripPhotosRefs = false,
                 recurringExpensesRefs = false,
                 tripPlacesRefs = false,
+                tripChecklistItemsRefs = false,
+                tripBookingsRefs = false,
               }) {
                 return PrefetchHooks(
                   db: db,
@@ -6877,6 +8669,8 @@ class $$TripsTableTableManager
                     if (tripPhotosRefs) db.tripPhotos,
                     if (recurringExpensesRefs) db.recurringExpenses,
                     if (tripPlacesRefs) db.tripPlaces,
+                    if (tripChecklistItemsRefs) db.tripChecklistItems,
+                    if (tripBookingsRefs) db.tripBookings,
                   ],
                   addJoins: null,
                   getPrefetchedDataCallback: (items) async {
@@ -7041,6 +8835,46 @@ class $$TripsTableTableManager
                           referencedColumn: 'trip_id',
                           typedResults: items,
                         ),
+                      if (tripChecklistItemsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          Trip,
+                          $TripsTable,
+                          TripChecklistItem,
+                          $TripChecklistItemsTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$TripsTableReferences
+                              ._tripChecklistItemsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$TripsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).tripChecklistItemsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'trip_id',
+                          typedResults: items,
+                        ),
+                      if (tripBookingsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          Trip,
+                          $TripsTable,
+                          TripBooking,
+                          $TripBookingsTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$TripsTableReferences
+                              ._tripBookingsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$TripsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).tripBookingsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'trip_id',
+                          typedResults: items,
+                        ),
                     ];
                   },
                 );
@@ -7070,6 +8904,8 @@ typedef $$TripsTableProcessedTableManager =
         bool tripPhotosRefs,
         bool recurringExpensesRefs,
         bool tripPlacesRefs,
+        bool tripChecklistItemsRefs,
+        bool tripBookingsRefs,
       })
     >;
 typedef $$TravelersTableCreateCompanionBuilder = TravelersCompanion Function({
@@ -8009,6 +9845,7 @@ typedef $$ExpensesTableCreateCompanionBuilder = ExpensesCompanion Function({
   Value<String?> originalCurrency,
   Value<int?> originalAmountPaise,
   Value<double?> exchangeRate,
+  Value<bool> isPersonal,
   Value<int> rowid,
 });
 typedef $$ExpensesTableUpdateCompanionBuilder = ExpensesCompanion Function({
@@ -8028,6 +9865,7 @@ typedef $$ExpensesTableUpdateCompanionBuilder = ExpensesCompanion Function({
   Value<String?> originalCurrency,
   Value<int?> originalAmountPaise,
   Value<double?> exchangeRate,
+  Value<bool> isPersonal,
   Value<int> rowid,
 });
 
@@ -8184,6 +10022,11 @@ class $$ExpensesTableFilterComposer
 
   ColumnFilters<double> get exchangeRate => $composableBuilder(
     column: $table.exchangeRate,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isPersonal => $composableBuilder(
+    column: $table.isPersonal,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -8363,6 +10206,11 @@ class $$ExpensesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get isPersonal => $composableBuilder(
+    column: $table.isPersonal,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$TripsTableOrderingComposer get tripId {
     final $$TripsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -8470,6 +10318,11 @@ class $$ExpensesTableAnnotationComposer
 
   GeneratedColumn<double> get exchangeRate => $composableBuilder(
     column: $table.exchangeRate,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get isPersonal => $composableBuilder(
+    column: $table.isPersonal,
     builder: (column) => column,
   );
 
@@ -8619,6 +10472,7 @@ class $$ExpensesTableTableManager
                 Value<String?> originalCurrency = const Value.absent(),
                 Value<int?> originalAmountPaise = const Value.absent(),
                 Value<double?> exchangeRate = const Value.absent(),
+                Value<bool> isPersonal = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ExpensesCompanion(
                 id: id,
@@ -8637,6 +10491,7 @@ class $$ExpensesTableTableManager
                 originalCurrency: originalCurrency,
                 originalAmountPaise: originalAmountPaise,
                 exchangeRate: exchangeRate,
+                isPersonal: isPersonal,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -8657,6 +10512,7 @@ class $$ExpensesTableTableManager
                 Value<String?> originalCurrency = const Value.absent(),
                 Value<int?> originalAmountPaise = const Value.absent(),
                 Value<double?> exchangeRate = const Value.absent(),
+                Value<bool> isPersonal = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ExpensesCompanion.insert(
                 id: id,
@@ -8675,6 +10531,7 @@ class $$ExpensesTableTableManager
                 originalCurrency: originalCurrency,
                 originalAmountPaise: originalAmountPaise,
                 exchangeRate: exchangeRate,
+                isPersonal: isPersonal,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -11518,6 +13375,951 @@ typedef $$TripPlacesTableProcessedTableManager =
       TripPlace,
       PrefetchHooks Function({bool tripId})
     >;
+typedef $$TripChecklistItemsTableCreateCompanionBuilder =
+    TripChecklistItemsCompanion Function({
+      required String id,
+      required String tripId,
+      required String title,
+      Value<String> section,
+      Value<String> category,
+      Value<String?> assignedTravelerId,
+      Value<bool> isShared,
+      Value<bool> isDone,
+      Value<int> sortOrder,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$TripChecklistItemsTableUpdateCompanionBuilder =
+    TripChecklistItemsCompanion Function({
+      Value<String> id,
+      Value<String> tripId,
+      Value<String> title,
+      Value<String> section,
+      Value<String> category,
+      Value<String?> assignedTravelerId,
+      Value<bool> isShared,
+      Value<bool> isDone,
+      Value<int> sortOrder,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+final class $$TripChecklistItemsTableReferences
+    extends
+        BaseReferences<
+          _$AppDatabase,
+          $TripChecklistItemsTable,
+          TripChecklistItem
+        > {
+  $$TripChecklistItemsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $TripsTable _tripIdTable(_$AppDatabase db) =>
+      db.trips.createAlias('trip_checklist_items__trip_id__trips__id');
+
+  $$TripsTableProcessedTableManager get tripId {
+    final $_column = $_itemColumn<String>('trip_id')!;
+
+    final manager = $$TripsTableTableManager(
+      $_db,
+      $_db.trips,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_tripIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$TripChecklistItemsTableFilterComposer
+    extends Composer<_$AppDatabase, $TripChecklistItemsTable> {
+  $$TripChecklistItemsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get section => $composableBuilder(
+    column: $table.section,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get assignedTravelerId => $composableBuilder(
+    column: $table.assignedTravelerId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isShared => $composableBuilder(
+    column: $table.isShared,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isDone => $composableBuilder(
+    column: $table.isDone,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sortOrder => $composableBuilder(
+    column: $table.sortOrder,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$TripsTableFilterComposer get tripId {
+    final $$TripsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.tripId,
+      referencedTable: $db.trips,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TripsTableFilterComposer(
+            $db: $db,
+            $table: $db.trips,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TripChecklistItemsTableOrderingComposer
+    extends Composer<_$AppDatabase, $TripChecklistItemsTable> {
+  $$TripChecklistItemsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get section => $composableBuilder(
+    column: $table.section,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get assignedTravelerId => $composableBuilder(
+    column: $table.assignedTravelerId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isShared => $composableBuilder(
+    column: $table.isShared,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isDone => $composableBuilder(
+    column: $table.isDone,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sortOrder => $composableBuilder(
+    column: $table.sortOrder,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$TripsTableOrderingComposer get tripId {
+    final $$TripsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.tripId,
+      referencedTable: $db.trips,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TripsTableOrderingComposer(
+            $db: $db,
+            $table: $db.trips,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TripChecklistItemsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $TripChecklistItemsTable> {
+  $$TripChecklistItemsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get section =>
+      $composableBuilder(column: $table.section, builder: (column) => column);
+
+  GeneratedColumn<String> get category =>
+      $composableBuilder(column: $table.category, builder: (column) => column);
+
+  GeneratedColumn<String> get assignedTravelerId => $composableBuilder(
+    column: $table.assignedTravelerId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get isShared =>
+      $composableBuilder(column: $table.isShared, builder: (column) => column);
+
+  GeneratedColumn<bool> get isDone =>
+      $composableBuilder(column: $table.isDone, builder: (column) => column);
+
+  GeneratedColumn<int> get sortOrder =>
+      $composableBuilder(column: $table.sortOrder, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  $$TripsTableAnnotationComposer get tripId {
+    final $$TripsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.tripId,
+      referencedTable: $db.trips,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TripsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.trips,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TripChecklistItemsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $TripChecklistItemsTable,
+          TripChecklistItem,
+          $$TripChecklistItemsTableFilterComposer,
+          $$TripChecklistItemsTableOrderingComposer,
+          $$TripChecklistItemsTableAnnotationComposer,
+          $$TripChecklistItemsTableCreateCompanionBuilder,
+          $$TripChecklistItemsTableUpdateCompanionBuilder,
+          (TripChecklistItem, $$TripChecklistItemsTableReferences),
+          TripChecklistItem,
+          PrefetchHooks Function({bool tripId})
+        > {
+  $$TripChecklistItemsTableTableManager(
+    _$AppDatabase db,
+    $TripChecklistItemsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$TripChecklistItemsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$TripChecklistItemsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$TripChecklistItemsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> tripId = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String> section = const Value.absent(),
+                Value<String> category = const Value.absent(),
+                Value<String?> assignedTravelerId = const Value.absent(),
+                Value<bool> isShared = const Value.absent(),
+                Value<bool> isDone = const Value.absent(),
+                Value<int> sortOrder = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TripChecklistItemsCompanion(
+                id: id,
+                tripId: tripId,
+                title: title,
+                section: section,
+                category: category,
+                assignedTravelerId: assignedTravelerId,
+                isShared: isShared,
+                isDone: isDone,
+                sortOrder: sortOrder,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String tripId,
+                required String title,
+                Value<String> section = const Value.absent(),
+                Value<String> category = const Value.absent(),
+                Value<String?> assignedTravelerId = const Value.absent(),
+                Value<bool> isShared = const Value.absent(),
+                Value<bool> isDone = const Value.absent(),
+                Value<int> sortOrder = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => TripChecklistItemsCompanion.insert(
+                id: id,
+                tripId: tripId,
+                title: title,
+                section: section,
+                category: category,
+                assignedTravelerId: assignedTravelerId,
+                isShared: isShared,
+                isDone: isDone,
+                sortOrder: sortOrder,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$TripChecklistItemsTable, TripChecklistItem>(
+                    table,
+                  ),
+                  $$TripChecklistItemsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({tripId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (tripId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.tripId,
+                        referencedTable: $$TripChecklistItemsTableReferences
+                            ._tripIdTable(db),
+                        referencedColumn: $$TripChecklistItemsTableReferences
+                            ._tripIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$TripChecklistItemsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $TripChecklistItemsTable,
+      TripChecklistItem,
+      $$TripChecklistItemsTableFilterComposer,
+      $$TripChecklistItemsTableOrderingComposer,
+      $$TripChecklistItemsTableAnnotationComposer,
+      $$TripChecklistItemsTableCreateCompanionBuilder,
+      $$TripChecklistItemsTableUpdateCompanionBuilder,
+      (TripChecklistItem, $$TripChecklistItemsTableReferences),
+      TripChecklistItem,
+      PrefetchHooks Function({bool tripId})
+    >;
+typedef $$TripBookingsTableCreateCompanionBuilder =
+    TripBookingsCompanion Function({
+      required String id,
+      required String tripId,
+      required String title,
+      Value<String> bookingType,
+      Value<String?> confirmationCode,
+      Value<String?> providerName,
+      Value<String?> location,
+      Value<DateTime?> startAt,
+      Value<DateTime?> endAt,
+      Value<DateTime?> cancellationDeadline,
+      Value<int> amountPaise,
+      Value<String?> attachmentPath,
+      Value<String?> notes,
+      Value<int> dayNumber,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$TripBookingsTableUpdateCompanionBuilder =
+    TripBookingsCompanion Function({
+      Value<String> id,
+      Value<String> tripId,
+      Value<String> title,
+      Value<String> bookingType,
+      Value<String?> confirmationCode,
+      Value<String?> providerName,
+      Value<String?> location,
+      Value<DateTime?> startAt,
+      Value<DateTime?> endAt,
+      Value<DateTime?> cancellationDeadline,
+      Value<int> amountPaise,
+      Value<String?> attachmentPath,
+      Value<String?> notes,
+      Value<int> dayNumber,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+final class $$TripBookingsTableReferences
+    extends BaseReferences<_$AppDatabase, $TripBookingsTable, TripBooking> {
+  $$TripBookingsTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $TripsTable _tripIdTable(_$AppDatabase db) =>
+      db.trips.createAlias('trip_bookings__trip_id__trips__id');
+
+  $$TripsTableProcessedTableManager get tripId {
+    final $_column = $_itemColumn<String>('trip_id')!;
+
+    final manager = $$TripsTableTableManager(
+      $_db,
+      $_db.trips,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_tripIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$TripBookingsTableFilterComposer
+    extends Composer<_$AppDatabase, $TripBookingsTable> {
+  $$TripBookingsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get bookingType => $composableBuilder(
+    column: $table.bookingType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get confirmationCode => $composableBuilder(
+    column: $table.confirmationCode,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get providerName => $composableBuilder(
+    column: $table.providerName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get location => $composableBuilder(
+    column: $table.location,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get startAt => $composableBuilder(
+    column: $table.startAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get endAt => $composableBuilder(
+    column: $table.endAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get cancellationDeadline => $composableBuilder(
+    column: $table.cancellationDeadline,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get amountPaise => $composableBuilder(
+    column: $table.amountPaise,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get attachmentPath => $composableBuilder(
+    column: $table.attachmentPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get dayNumber => $composableBuilder(
+    column: $table.dayNumber,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$TripsTableFilterComposer get tripId {
+    final $$TripsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.tripId,
+      referencedTable: $db.trips,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TripsTableFilterComposer(
+            $db: $db,
+            $table: $db.trips,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TripBookingsTableOrderingComposer
+    extends Composer<_$AppDatabase, $TripBookingsTable> {
+  $$TripBookingsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get bookingType => $composableBuilder(
+    column: $table.bookingType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get confirmationCode => $composableBuilder(
+    column: $table.confirmationCode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get providerName => $composableBuilder(
+    column: $table.providerName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get location => $composableBuilder(
+    column: $table.location,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get startAt => $composableBuilder(
+    column: $table.startAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get endAt => $composableBuilder(
+    column: $table.endAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get cancellationDeadline => $composableBuilder(
+    column: $table.cancellationDeadline,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get amountPaise => $composableBuilder(
+    column: $table.amountPaise,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get attachmentPath => $composableBuilder(
+    column: $table.attachmentPath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get dayNumber => $composableBuilder(
+    column: $table.dayNumber,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$TripsTableOrderingComposer get tripId {
+    final $$TripsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.tripId,
+      referencedTable: $db.trips,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TripsTableOrderingComposer(
+            $db: $db,
+            $table: $db.trips,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TripBookingsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $TripBookingsTable> {
+  $$TripBookingsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get bookingType => $composableBuilder(
+    column: $table.bookingType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get confirmationCode => $composableBuilder(
+    column: $table.confirmationCode,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get providerName => $composableBuilder(
+    column: $table.providerName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get location =>
+      $composableBuilder(column: $table.location, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get startAt =>
+      $composableBuilder(column: $table.startAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get endAt =>
+      $composableBuilder(column: $table.endAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get cancellationDeadline => $composableBuilder(
+    column: $table.cancellationDeadline,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get amountPaise => $composableBuilder(
+    column: $table.amountPaise,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get attachmentPath => $composableBuilder(
+    column: $table.attachmentPath,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get notes =>
+      $composableBuilder(column: $table.notes, builder: (column) => column);
+
+  GeneratedColumn<int> get dayNumber =>
+      $composableBuilder(column: $table.dayNumber, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  $$TripsTableAnnotationComposer get tripId {
+    final $$TripsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.tripId,
+      referencedTable: $db.trips,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TripsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.trips,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TripBookingsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $TripBookingsTable,
+          TripBooking,
+          $$TripBookingsTableFilterComposer,
+          $$TripBookingsTableOrderingComposer,
+          $$TripBookingsTableAnnotationComposer,
+          $$TripBookingsTableCreateCompanionBuilder,
+          $$TripBookingsTableUpdateCompanionBuilder,
+          (TripBooking, $$TripBookingsTableReferences),
+          TripBooking,
+          PrefetchHooks Function({bool tripId})
+        > {
+  $$TripBookingsTableTableManager(_$AppDatabase db, $TripBookingsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$TripBookingsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$TripBookingsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$TripBookingsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> tripId = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String> bookingType = const Value.absent(),
+                Value<String?> confirmationCode = const Value.absent(),
+                Value<String?> providerName = const Value.absent(),
+                Value<String?> location = const Value.absent(),
+                Value<DateTime?> startAt = const Value.absent(),
+                Value<DateTime?> endAt = const Value.absent(),
+                Value<DateTime?> cancellationDeadline = const Value.absent(),
+                Value<int> amountPaise = const Value.absent(),
+                Value<String?> attachmentPath = const Value.absent(),
+                Value<String?> notes = const Value.absent(),
+                Value<int> dayNumber = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TripBookingsCompanion(
+                id: id,
+                tripId: tripId,
+                title: title,
+                bookingType: bookingType,
+                confirmationCode: confirmationCode,
+                providerName: providerName,
+                location: location,
+                startAt: startAt,
+                endAt: endAt,
+                cancellationDeadline: cancellationDeadline,
+                amountPaise: amountPaise,
+                attachmentPath: attachmentPath,
+                notes: notes,
+                dayNumber: dayNumber,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String tripId,
+                required String title,
+                Value<String> bookingType = const Value.absent(),
+                Value<String?> confirmationCode = const Value.absent(),
+                Value<String?> providerName = const Value.absent(),
+                Value<String?> location = const Value.absent(),
+                Value<DateTime?> startAt = const Value.absent(),
+                Value<DateTime?> endAt = const Value.absent(),
+                Value<DateTime?> cancellationDeadline = const Value.absent(),
+                Value<int> amountPaise = const Value.absent(),
+                Value<String?> attachmentPath = const Value.absent(),
+                Value<String?> notes = const Value.absent(),
+                Value<int> dayNumber = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => TripBookingsCompanion.insert(
+                id: id,
+                tripId: tripId,
+                title: title,
+                bookingType: bookingType,
+                confirmationCode: confirmationCode,
+                providerName: providerName,
+                location: location,
+                startAt: startAt,
+                endAt: endAt,
+                cancellationDeadline: cancellationDeadline,
+                amountPaise: amountPaise,
+                attachmentPath: attachmentPath,
+                notes: notes,
+                dayNumber: dayNumber,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$TripBookingsTable, TripBooking>(table),
+                  $$TripBookingsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({tripId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (tripId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.tripId,
+                        referencedTable: $$TripBookingsTableReferences
+                            ._tripIdTable(db),
+                        referencedColumn: $$TripBookingsTableReferences
+                            ._tripIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$TripBookingsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $TripBookingsTable,
+      TripBooking,
+      $$TripBookingsTableFilterComposer,
+      $$TripBookingsTableOrderingComposer,
+      $$TripBookingsTableAnnotationComposer,
+      $$TripBookingsTableCreateCompanionBuilder,
+      $$TripBookingsTableUpdateCompanionBuilder,
+      (TripBooking, $$TripBookingsTableReferences),
+      TripBooking,
+      PrefetchHooks Function({bool tripId})
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -11542,4 +14344,8 @@ class $AppDatabaseManager {
       $$RecurringExpensesTableTableManager(_db, _db.recurringExpenses);
   $$TripPlacesTableTableManager get tripPlaces =>
       $$TripPlacesTableTableManager(_db, _db.tripPlaces);
+  $$TripChecklistItemsTableTableManager get tripChecklistItems =>
+      $$TripChecklistItemsTableTableManager(_db, _db.tripChecklistItems);
+  $$TripBookingsTableTableManager get tripBookings =>
+      $$TripBookingsTableTableManager(_db, _db.tripBookings);
 }
