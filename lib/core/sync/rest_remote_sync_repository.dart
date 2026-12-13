@@ -143,6 +143,8 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
       places: snapshot.places,
       comments: snapshot.comments,
       recurringRules: snapshot.recurringRules,
+      checklistItems: snapshot.checklistItems,
+      bookings: snapshot.bookings,
     );
     _cachedByCode[code] = normalizedSnap;
     _codeByTripId[snapshot.trip.tripId] = code;
@@ -160,6 +162,8 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
     List<SyncEntityRecord> initialPlaces = const [],
     List<SyncEntityRecord> initialComments = const [],
     List<SyncEntityRecord> initialRecurringRules = const [],
+    List<SyncEntityRecord> initialChecklistItems = const [],
+    List<SyncEntityRecord> initialBookings = const [],
   }) async {
     if (!_isOnline) {
       throw Exception('Cannot create cloud room: device is offline');
@@ -211,6 +215,8 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
       places: initialPlaces,
       comments: initialComments,
       recurringRules: initialRecurringRules,
+      checklistItems: initialChecklistItems,
+      bookings: initialBookings,
     );
 
     await cacheSnapshot(snapshot);
@@ -325,6 +331,12 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
     final recurringMap = <String, SyncEntityRecord>{
       for (final r in current.recurringRules) r.entityId: r,
     };
+    final checklistMap = <String, SyncEntityRecord>{
+      for (final c in current.checklistItems) c.entityId: c,
+    };
+    final bookingsMap = <String, SyncEntityRecord>{
+      for (final b in current.bookings) b.entityId: b,
+    };
 
     final restUpdates = <SyncEntityRecord>[];
     int applied = 0;
@@ -423,6 +435,12 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
         case SyncEntityType.recurringRule:
           mergeRecord(recurringMap, item, incoming);
           break;
+        case SyncEntityType.checklistItem:
+          mergeRecord(checklistMap, item, incoming);
+          break;
+        case SyncEntityType.tripBooking:
+          mergeRecord(bookingsMap, item, incoming);
+          break;
       }
     }
 
@@ -435,6 +453,8 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
       places: placesMap.values.toList(),
       comments: commentsMap.values.toList(),
       recurringRules: recurringMap.values.toList(),
+      checklistItems: checklistMap.values.toList(),
+      bookings: bookingsMap.values.toList(),
     );
 
     await cacheSnapshot(updated);
@@ -507,6 +527,8 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
       snap.places,
       snap.comments,
       snap.recurringRules,
+      snap.checklistItems,
+      snap.bookings,
     ];
     for (final col in collections) {
       for (final rec in col) {
@@ -602,6 +624,8 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
       SyncEntityType.tripPlace => 'places/${record.entityId}',
       SyncEntityType.expenseComment => 'comments/${record.entityId}',
       SyncEntityType.recurringRule => 'recurringRules/${record.entityId}',
+      SyncEntityType.checklistItem => 'checklistItems/${record.entityId}',
+      SyncEntityType.tripBooking => 'bookings/${record.entityId}',
     };
 
     final client = _httpClient ?? HttpClient();
@@ -666,6 +690,10 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
           'comments': _recordsToRestMap(snapshot.comments),
         if (snapshot.recurringRules.isNotEmpty)
           'recurringRules': _recordsToRestMap(snapshot.recurringRules),
+        if (snapshot.checklistItems.isNotEmpty)
+          'checklistItems': _recordsToRestMap(snapshot.checklistItems),
+        if (snapshot.bookings.isNotEmpty)
+          'bookings': _recordsToRestMap(snapshot.bookings),
         if (members.isNotEmpty) 'members': members,
         'updatedAt': DateTime.now().toUtc().toIso8601String(),
       });
@@ -761,6 +789,14 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
         ),
         recurringRules: _parseRestCollection(
           decoded['recurringRules'],
+          includeDeleted: includeDeleted,
+        ),
+        checklistItems: _parseRestCollection(
+          decoded['checklistItems'],
+          includeDeleted: includeDeleted,
+        ),
+        bookings: _parseRestCollection(
+          decoded['bookings'],
           includeDeleted: includeDeleted,
         ),
       );
