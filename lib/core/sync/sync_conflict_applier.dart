@@ -32,6 +32,8 @@ abstract final class SyncConflictApplier {
               SyncEntityType.expenseComment => 5,
               SyncEntityType.itineraryItem => 6,
               SyncEntityType.tripPlace => 7,
+              SyncEntityType.checklistItem => 8,
+              SyncEntityType.tripBooking => 9,
             };
         return rank(a.entityType).compareTo(rank(b.entityType));
       });
@@ -110,12 +112,14 @@ abstract final class SyncConflictApplier {
 
             // Avoid spurious re-writes on polling when key fields match and
             // remote timestamp is not newer.
+            final isPersonal = expData['isPersonal'] as bool? ?? false;
             final isIdenticalCore =
                 existing.description == (expData['description'] as String) &&
                     existing.amountPaise == (expData['amountPaise'] as int) &&
                     existing.category == (expData['category'] as String) &&
                     existing.paidBy == (expData['paidBy'] as String) &&
-                    existing.notes == (expData['notes'] as String?);
+                    existing.notes == (expData['notes'] as String?) &&
+                    existing.isPersonal == isPersonal;
             if (isIdenticalCore) continue;
 
             final winner = resolver.resolveWinner(
@@ -148,6 +152,7 @@ abstract final class SyncConflictApplier {
                   exchangeRate: Value(
                     (expData['exchangeRate'] as num?)?.toDouble(),
                   ),
+                  isPersonal: Value(isPersonal),
                 ),
               );
 
@@ -196,6 +201,7 @@ abstract final class SyncConflictApplier {
               : existingTrip.startDate;
           final nextEnd =
               endStr != null ? DateTime.tryParse(endStr) : existingTrip.endDate;
+          final nextEmergencyNotes = tripData['emergencyNotes'] as String?;
 
           final tripChanged = existingTrip.name != nextName ||
               existingTrip.totalBudgetPaise != nextBudget ||
@@ -204,7 +210,8 @@ abstract final class SyncConflictApplier {
               existingTrip.destination != nextDest ||
               existingTrip.status != nextStatus ||
               existingTrip.startDate != nextStart ||
-              existingTrip.endDate != nextEnd;
+              existingTrip.endDate != nextEnd ||
+              existingTrip.emergencyNotes != nextEmergencyNotes;
 
           if (tripChanged) {
             await (db.update(db.trips)..where((t) => t.id.equals(tripId)))
@@ -218,6 +225,7 @@ abstract final class SyncConflictApplier {
                 status: Value(nextStatus),
                 startDate: Value(nextStart),
                 endDate: Value(nextEnd),
+                emergencyNotes: Value(nextEmergencyNotes),
               ),
             );
             pulledCount++;
@@ -290,6 +298,8 @@ abstract final class SyncConflictApplier {
         TableUpdate.onTable(db.tripPlaces, kind: UpdateKind.update),
         TableUpdate.onTable(db.expenseComments, kind: UpdateKind.update),
         TableUpdate.onTable(db.recurringExpenses, kind: UpdateKind.update),
+        TableUpdate.onTable(db.tripChecklistItems, kind: UpdateKind.update),
+        TableUpdate.onTable(db.tripBookings, kind: UpdateKind.update),
       });
     }
 
