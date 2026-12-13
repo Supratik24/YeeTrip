@@ -52,6 +52,8 @@ abstract final class SyncSnapshotBuilder {
           'startDate': tripRow.startDate!.toUtc().toIso8601String(),
         if (tripRow.endDate != null)
           'endDate': tripRow.endDate!.toUtc().toIso8601String(),
+        if (tripRow.emergencyNotes != null)
+          'emergencyNotes': tripRow.emergencyNotes,
         'categoryAllocations': allocationsMap,
       },
     );
@@ -108,6 +110,8 @@ abstract final class SyncSnapshotBuilder {
       places: plan.places,
       comments: plan.comments,
       recurringRules: plan.recurringRules,
+      checklistItems: plan.checklistItems,
+      bookings: plan.bookings,
     );
   }
 
@@ -137,6 +141,7 @@ abstract final class SyncSnapshotBuilder {
         if (exp.originalAmountPaise != null)
           'originalAmountPaise': exp.originalAmountPaise,
         if (exp.exchangeRate != null) 'exchangeRate': exp.exchangeRate,
+        if (exp.isPersonal) 'isPersonal': true,
         'createdAt': exp.createdAt.toUtc().toIso8601String(),
         'splits': splits,
       },
