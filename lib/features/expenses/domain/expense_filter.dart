@@ -30,6 +30,7 @@ class ExpenseFilterCriteria {
   final String category;
   final String paidByTravelerId;
   final String tag;
+  final String ownership; // 'all', 'group', 'personal'
   final ExpenseSortOption sortOption;
 
   const ExpenseFilterCriteria({
@@ -37,6 +38,7 @@ class ExpenseFilterCriteria {
     this.category = 'All',
     this.paidByTravelerId = 'All',
     this.tag = 'All',
+    this.ownership = 'all',
     this.sortOption = ExpenseSortOption.dateDesc,
   });
 
@@ -45,6 +47,7 @@ class ExpenseFilterCriteria {
       category != 'All' ||
       paidByTravelerId != 'All' ||
       tag != 'All' ||
+      ownership != 'all' ||
       sortOption != ExpenseSortOption.dateDesc;
 
   ExpenseFilterCriteria copyWith({
@@ -52,6 +55,7 @@ class ExpenseFilterCriteria {
     String? category,
     String? paidByTravelerId,
     String? tag,
+    String? ownership,
     ExpenseSortOption? sortOption,
   }) {
     return ExpenseFilterCriteria(
@@ -59,6 +63,7 @@ class ExpenseFilterCriteria {
       category: category ?? this.category,
       paidByTravelerId: paidByTravelerId ?? this.paidByTravelerId,
       tag: tag ?? this.tag,
+      ownership: ownership ?? this.ownership,
       sortOption: sortOption ?? this.sortOption,
     );
   }
@@ -85,6 +90,14 @@ class ExpenseFilterCriteria {
         if (!e.tags.any((t) => t.toLowerCase() == target)) {
           return false;
         }
+      }
+
+      // 3b. Group vs Personal filter
+      if (ownership == 'group' && e.isPersonal) {
+        return false;
+      }
+      if (ownership == 'personal' && !e.isPersonal) {
+        return false;
       }
 
       // 4. Search query check (matches description, category, notes, or tags)
