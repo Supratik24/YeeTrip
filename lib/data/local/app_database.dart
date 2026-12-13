@@ -17,6 +17,8 @@ part 'app_database.g.dart';
     TripPhotos,
     RecurringExpenses,
     TripPlaces,
+    TripChecklistItems,
+    TripBookings,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -26,7 +28,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.connection);
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -70,6 +72,12 @@ class AppDatabase extends _$AppDatabase {
           if (from < 6) {
             await m.createTable(recurringExpenses);
             await m.createTable(tripPlaces);
+          }
+          if (from < 7) {
+            await m.addColumn(trips, trips.emergencyNotes);
+            await m.addColumn(expenses, expenses.isPersonal);
+            await m.createTable(tripChecklistItems);
+            await m.createTable(tripBookings);
           }
         },
       );
