@@ -27,6 +27,17 @@ Everything below works offline out of the box using the local Drift SQLite datab
 - **Same-Wi-Fi / Hotspot Peer Sync & Leave Sync**: Share or join a trip directly on the same local network via `LocalShareServer` (`dart:io` HTTP server on `0.0.0.0`), QR code (`qr_flutter` / `mobile_scanner`), or clickable URL — secured per session with a random 24-char URL secret path, a 2 MB request body cap, and 30-minute inactivity auto-stop. Syncs trips (including emergency notes), budget allocations, travelers, expenses (`isPersonal`), itinerary items, places, comments, recurring rules, checklist items, and bookings, with an option to leave/disconnect a room at any time.
 - **Backups, Export, Reminders & Localization**: RFC 4180 CSV export, `.yeetrip` / `.json` trip backup & restore (covering expenses, `isPersonal`, emergency notes, itinerary, places, photo metadata, comments, recurring rules, checklist items, and bookings), due-on-launch local scheduled backups, scheduled local notifications with tap-to-trip routing, Android home-screen widget, Light/Dark Material 3 themes, in-app **English / हिन्दी (Hindi)** switcher, and an in-app Privacy Policy viewer ([`PRIVACY.md`](PRIVACY.md)).
 
+### New in this release
+
+- **Quick add in one sentence**: tap ✨ on Expenses and type or dictate *"Paid 1200 for dinner with Rahul and Priya"* (English/Hindi/Hinglish). An offline parser fills amount, payer, split and category; Gemini refines it when Firebase is configured.
+- **GST / service charge / tip chips** in itemized splits, shared in proportion to what each person ordered.
+- **WhatsApp settle-up reminders** with a ready UPI link, plus a one-tap group summary share.
+- **Lock a settled trip** so expenses become read-only (unlock any time from Settle up).
+- **Friends & balances**: running totals per friend across all trips (matched by phone, else name).
+- **PDF trip report** (Settings → Data export): budget vs. spend, categories, balances, settle-up plan, all expenses.
+- **Fresh UI**: violet/coral theme, rounded cards, animated budget hero, smooth page/tab transitions and staggered list animations (respects the OS *reduce motion* setting).
+- **Safer sync**: unguessable invite codes (`GOA-7K2M-9XQ4-HT3P`, legacy codes still join), tightened RTDB rules, hybrid-logical-clock timestamps and field-level merges so concurrent edits to different fields are both kept.
+
 ### Optional External APIs (Work Without Firebase)
 
 - **Geoapify Maps, Geocoding & Routing (`env.json`)**:
