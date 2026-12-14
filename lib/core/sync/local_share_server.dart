@@ -8,7 +8,9 @@ import '../app_logger.dart';
 import 'remote_sync_repository.dart';
 import 'sync_models.dart';
 
-typedef LiveSnapshotLoader = Future<RemoteTripSnapshot?> Function(String tripId);
+typedef LiveSnapshotLoader = Future<RemoteTripSnapshot?> Function(
+  String tripId,
+);
 typedef LivePushReceiver = Future<SyncReport> Function(
   String tripId,
   List<SyncQueueItem> items,
@@ -51,8 +53,8 @@ class LocalShareServer {
   int? get port => _server?.port;
   String? get hostAddress =>
       (_localIp != null && _server != null && _secret != null)
-          ? '$_localIp:${_server!.port}/$_secret'
-          : null;
+      ? '$_localIp:${_server!.port}/$_secret'
+      : null;
 
   /// Short clickable URL (~52-60 characters) for friends on the same Wi-Fi/Hotspot.
   String? get clickableJoinUrl =>
@@ -134,7 +136,9 @@ class LocalShareServer {
     final bytesA = utf8.encode(a);
     final bytesB = utf8.encode(b);
     var diff = bytesA.length ^ bytesB.length;
-    final maxLen = bytesA.length > bytesB.length ? bytesA.length : bytesB.length;
+    final maxLen = bytesA.length > bytesB.length
+        ? bytesA.length
+        : bytesB.length;
     for (var i = 0; i < maxLen; i++) {
       final byteA = i < bytesA.length ? bytesA[i] : 0;
       final byteB = i < bytesB.length ? bytesB[i] : 0;
@@ -211,8 +215,10 @@ class LocalShareServer {
           continue;
         }
 
-        final restSegments =
-            segments.sublist(1).where((s) => s.isNotEmpty).toList();
+        final restSegments = segments
+            .sublist(1)
+            .where((s) => s.isNotEmpty)
+            .toList();
         final path = restSegments.isEmpty ? '/' : '/${restSegments.join('/')}';
         if (path == '/sync/push' && request.method.toUpperCase() == 'POST') {
           final bodyStr = await _readBodyWithLimit(request);
@@ -345,23 +351,23 @@ class LocalShareServer {
   }
 
   static Map<String, dynamic> _snapshotToJson(RemoteTripSnapshot snap) => {
-        'inviteCode': snap.inviteCode,
-        'trip': snap.trip.toJson(),
-        'travelers': snap.travelers.map((t) => t.toJson()).toList(),
-        'expenses': snap.expenses.map((e) => e.toJson()).toList(),
-        if (snap.itineraryItems.isNotEmpty)
-          'itineraryItems': snap.itineraryItems.map((i) => i.toJson()).toList(),
-        if (snap.places.isNotEmpty)
-          'places': snap.places.map((p) => p.toJson()).toList(),
-        if (snap.comments.isNotEmpty)
-          'comments': snap.comments.map((c) => c.toJson()).toList(),
-        if (snap.recurringRules.isNotEmpty)
-          'recurringRules': snap.recurringRules.map((r) => r.toJson()).toList(),
-        if (snap.checklistItems.isNotEmpty)
-          'checklistItems': snap.checklistItems.map((c) => c.toJson()).toList(),
-        if (snap.bookings.isNotEmpty)
-          'bookings': snap.bookings.map((b) => b.toJson()).toList(),
-      };
+    'inviteCode': snap.inviteCode,
+    'trip': snap.trip.toJson(),
+    'travelers': snap.travelers.map((t) => t.toJson()).toList(),
+    'expenses': snap.expenses.map((e) => e.toJson()).toList(),
+    if (snap.itineraryItems.isNotEmpty)
+      'itineraryItems': snap.itineraryItems.map((i) => i.toJson()).toList(),
+    if (snap.places.isNotEmpty)
+      'places': snap.places.map((p) => p.toJson()).toList(),
+    if (snap.comments.isNotEmpty)
+      'comments': snap.comments.map((c) => c.toJson()).toList(),
+    if (snap.recurringRules.isNotEmpty)
+      'recurringRules': snap.recurringRules.map((r) => r.toJson()).toList(),
+    if (snap.checklistItems.isNotEmpty)
+      'checklistItems': snap.checklistItems.map((c) => c.toJson()).toList(),
+    if (snap.bookings.isNotEmpty)
+      'bookings': snap.bookings.map((b) => b.toJson()).toList(),
+  };
 
   static List<SyncEntityRecord> _decodeRecordList(dynamic raw) =>
       (raw as List? ?? const [])
@@ -387,9 +393,10 @@ class LocalShareServer {
   }
 
   static String _normalizeHostPort(String hostPort) {
-    var cleaned = hostPort
-        .trim()
-        .replaceFirst(RegExp(r'^https?://', caseSensitive: false), '');
+    var cleaned = hostPort.trim().replaceFirst(
+      RegExp(r'^https?://', caseSensitive: false),
+      '',
+    );
     final queryIdx = cleaned.indexOf('?');
     if (queryIdx != -1) cleaned = cleaned.substring(0, queryIdx);
     final fragIdx = cleaned.indexOf('#');
@@ -431,7 +438,8 @@ class LocalShareServer {
     try {
       final cleaned = _normalizeHostPort(hostPort);
       final uri = Uri.parse('http://$cleaned/sync/pull');
-      final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 4);
       try {
         final req = await client.getUrl(uri);
         final res = await req.close().timeout(const Duration(seconds: 5));
