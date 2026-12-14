@@ -55,3 +55,10 @@ key.properties
 android/key.properties
 *.jks
 *.keystore
+
+# Firebase per-developer config (never commit)
+android/app/google-services.json
+ios/Runner/GoogleService-Info.plist
+macos/Runner/GoogleService-Info.plist
+lib/firebase_options.dart
+env.json
