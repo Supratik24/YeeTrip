@@ -3,13 +3,15 @@ import 'package:drift/drift.dart';
 import '../../data/local/app_database.dart' hide Traveler;
 import '../../data/repositories/expense_repository.dart';
 import 'conflict_resolver.dart';
+import 'sync_clock.dart';
 import 'sync_models.dart';
 import 'sync_plan_sync_helper.dart';
 import 'sync_trip_loader.dart';
 
 /// Applies remote entity deltas to local SQLite tables using [ConflictResolver].
 abstract final class SyncConflictApplier {
-  static Future<(int pulledCount, int pullConflicts)> applyRemoteChangesToLocalDb({
+  static Future<(int pulledCount, int pullConflicts)>
+  applyRemoteChangesToLocalDb({
     required AppDatabase db,
     required ConflictResolver resolver,
     required Map<String, DateTime> lastSyncedSnapshotTimes,
@@ -24,38 +26,39 @@ abstract final class SyncConflictApplier {
     final sorted = List<SyncEntityRecord>.from(remoteChanges)
       ..sort((a, b) {
         int rank(SyncEntityType t) => switch (t) {
-              SyncEntityType.trip => 0,
-              SyncEntityType.categoryAllocation => 1,
-              SyncEntityType.traveler => 2,
-              SyncEntityType.expense => 3,
-              SyncEntityType.recurringRule => 4,
-              SyncEntityType.expenseComment => 5,
-              SyncEntityType.itineraryItem => 6,
-              SyncEntityType.tripPlace => 7,
-              SyncEntityType.checklistItem => 8,
-              SyncEntityType.tripBooking => 9,
-            };
+          SyncEntityType.trip => 0,
+          SyncEntityType.categoryAllocation => 1,
+          SyncEntityType.traveler => 2,
+          SyncEntityType.expense => 3,
+          SyncEntityType.recurringRule => 4,
+          SyncEntityType.expenseComment => 5,
+          SyncEntityType.itineraryItem => 6,
+          SyncEntityType.tripPlace => 7,
+          SyncEntityType.checklistItem => 8,
+          SyncEntityType.tripBooking => 9,
+        };
         return rank(a.entityType).compareTo(rank(b.entityType));
       });
 
     for (final change in sorted) {
+      SyncClock.instance.observe(change.updatedAt);
       if (change.entityType == SyncEntityType.traveler) {
         if (deletedIds.contains(change.entityId)) continue;
         if (change.isDeleted) {
-          final hasPaid = await (db.select(db.expenses)
-                ..where((e) => e.paidBy.equals(change.entityId)))
-              .get();
-          final hasSplits = await (db.select(db.expenseSplits)
-                ..where(
-                  (s) =>
-                      s.travelerId.equals(change.entityId) &
-                      s.sharePaise.isBiggerThanValue(0),
-                ))
-              .get();
+          final hasPaid = await (db.select(
+            db.expenses,
+          )..where((e) => e.paidBy.equals(change.entityId))).get();
+          final hasSplits =
+              await (db.select(db.expenseSplits)..where(
+                    (s) =>
+                        s.travelerId.equals(change.entityId) &
+                        s.sharePaise.isBiggerThanValue(0),
+                  ))
+                  .get();
           if (hasPaid.isEmpty && hasSplits.isEmpty) {
-            final removed = await (db.delete(db.travelers)
-                  ..where((t) => t.id.equals(change.entityId)))
-                .go();
+            final removed = await (db.delete(
+              db.travelers,
+            )..where((t) => t.id.equals(change.entityId))).go();
             if (removed > 0) pulledCount++;
           }
         } else if (await SyncTripLoader.upsertTravelerFromRecord(
@@ -69,19 +72,19 @@ abstract final class SyncConflictApplier {
         if (deletedIds.contains(change.entityId)) continue;
 
         if (change.isDeleted) {
-          final existing = await (db.select(db.expenses)
-                ..where((e) => e.id.equals(change.entityId)))
-              .getSingleOrNull();
+          final existing = await (db.select(
+            db.expenses,
+          )..where((e) => e.id.equals(change.entityId))).getSingleOrNull();
           if (existing != null) {
-            await (db.delete(db.expenses)
-                  ..where((e) => e.id.equals(change.entityId)))
-                .go();
+            await (db.delete(
+              db.expenses,
+            )..where((e) => e.id.equals(change.entityId))).go();
             pulledCount++;
           }
         } else {
-          final existing = await (db.select(db.expenses)
-                ..where((e) => e.id.equals(change.entityId)))
-              .getSingleOrNull();
+          final existing = await (db.select(
+            db.expenses,
+          )..where((e) => e.id.equals(change.entityId))).getSingleOrNull();
 
           final expData = change.data;
           if (existing == null) {
@@ -94,7 +97,8 @@ abstract final class SyncConflictApplier {
             pulledCount++;
           } else {
             final localUpdated =
-                lastSyncedSnapshotTimes[existing.id] ?? existing.createdAt.toUtc();
+                lastSyncedSnapshotTimes[existing.id] ??
+                existing.createdAt.toUtc();
             final localRecord = SyncEntityRecord(
               entityId: existing.id,
               entityType: SyncEntityType.expense,
@@ -115,11 +119,11 @@ abstract final class SyncConflictApplier {
             final isPersonal = expData['isPersonal'] as bool? ?? false;
             final isIdenticalCore =
                 existing.description == (expData['description'] as String) &&
-                    existing.amountPaise == (expData['amountPaise'] as int) &&
-                    existing.category == (expData['category'] as String) &&
-                    existing.paidBy == (expData['paidBy'] as String) &&
-                    existing.notes == (expData['notes'] as String?) &&
-                    existing.isPersonal == isPersonal;
+                existing.amountPaise == (expData['amountPaise'] as int) &&
+                existing.category == (expData['category'] as String) &&
+                existing.paidBy == (expData['paidBy'] as String) &&
+                existing.notes == (expData['notes'] as String?) &&
+                existing.isPersonal == isPersonal;
             if (isIdenticalCore) continue;
 
             final winner = resolver.resolveWinner(
@@ -128,9 +132,9 @@ abstract final class SyncConflictApplier {
             );
 
             if (winner == ConflictWinner.remote) {
-              await (db.update(db.expenses)
-                    ..where((e) => e.id.equals(change.entityId)))
-                  .write(
+              await (db.update(
+                db.expenses,
+              )..where((e) => e.id.equals(change.entityId))).write(
                 ExpensesCompanion(
                   description: Value(expData['description'] as String),
                   amountPaise: Value(expData['amountPaise'] as int),
@@ -140,15 +144,16 @@ abstract final class SyncConflictApplier {
                   tagsJson: expData['tags'] is List
                       ? Value(
                           DriftExpenseRepository.encodeTags(
-                            (expData['tags'] as List)
-                                .map((e) => e.toString()),
+                            (expData['tags'] as List).map((e) => e.toString()),
                           ),
                         )
                       : const Value.absent(),
-                  originalCurrency:
-                      Value(expData['originalCurrency'] as String?),
-                  originalAmountPaise:
-                      Value(expData['originalAmountPaise'] as int?),
+                  originalCurrency: Value(
+                    expData['originalCurrency'] as String?,
+                  ),
+                  originalAmountPaise: Value(
+                    expData['originalAmountPaise'] as int?,
+                  ),
                   exchangeRate: Value(
                     (expData['exchangeRate'] as num?)?.toDouble(),
                   ),
@@ -156,14 +161,16 @@ abstract final class SyncConflictApplier {
                 ),
               );
 
-              await (db.delete(db.expenseSplits)
-                    ..where((s) => s.expenseId.equals(change.entityId)))
-                  .go();
+              await (db.delete(
+                db.expenseSplits,
+              )..where((s) => s.expenseId.equals(change.entityId))).go();
 
               final rawSplits = expData['splits'] as List? ?? [];
               for (final s in rawSplits) {
                 final splitMap = Map<String, dynamic>.from(s as Map);
-                await db.into(db.expenseSplits).insertOnConflictUpdate(
+                await db
+                    .into(db.expenseSplits)
+                    .insertOnConflictUpdate(
                       ExpenseSplitsCompanion(
                         expenseId: Value(change.entityId),
                         travelerId: Value(splitMap['travelerId'] as String),
@@ -180,9 +187,9 @@ abstract final class SyncConflictApplier {
         }
       } else if (change.entityType == SyncEntityType.trip) {
         final tripData = change.data;
-        final existingTrip = await (db.select(db.trips)
-              ..where((t) => t.id.equals(tripId)))
-            .getSingleOrNull();
+        final existingTrip = await (db.select(
+          db.trips,
+        )..where((t) => t.id.equals(tripId))).getSingleOrNull();
         if (existingTrip != null) {
           final nextName = (tripData['name'] as String?) ?? existingTrip.name;
           final nextBudget =
@@ -199,11 +206,13 @@ abstract final class SyncConflictApplier {
           final nextStart = startStr != null
               ? DateTime.tryParse(startStr)
               : existingTrip.startDate;
-          final nextEnd =
-              endStr != null ? DateTime.tryParse(endStr) : existingTrip.endDate;
+          final nextEnd = endStr != null
+              ? DateTime.tryParse(endStr)
+              : existingTrip.endDate;
           final nextEmergencyNotes = tripData['emergencyNotes'] as String?;
 
-          final tripChanged = existingTrip.name != nextName ||
+          final tripChanged =
+              existingTrip.name != nextName ||
               existingTrip.totalBudgetPaise != nextBudget ||
               existingTrip.days != nextDays ||
               existingTrip.currency != nextCurrency ||
@@ -214,8 +223,9 @@ abstract final class SyncConflictApplier {
               existingTrip.emergencyNotes != nextEmergencyNotes;
 
           if (tripChanged) {
-            await (db.update(db.trips)..where((t) => t.id.equals(tripId)))
-                .write(
+            await (db.update(
+              db.trips,
+            )..where((t) => t.id.equals(tripId))).write(
               TripsCompanion(
                 name: Value(nextName),
                 totalBudgetPaise: Value(nextBudget),
@@ -239,15 +249,15 @@ abstract final class SyncConflictApplier {
                   entry.key.toString(): entry.value as int,
             };
             if (parsedAlloc.isNotEmpty) {
-              final existingAllocRows = await (db.select(db.categoryAllocations)
-                    ..where((a) => a.tripId.equals(tripId)))
-                  .get();
+              final existingAllocRows = await (db.select(
+                db.categoryAllocations,
+              )..where((a) => a.tripId.equals(tripId))).get();
               final existingMap = {
                 for (final a in existingAllocRows) a.category: a.percent,
               };
-              final changedAlloc = existingMap.length != parsedAlloc.length ||
-                  parsedAlloc.entries
-                      .any((e) => existingMap[e.key] != e.value);
+              final changedAlloc =
+                  existingMap.length != parsedAlloc.length ||
+                  parsedAlloc.entries.any((e) => existingMap[e.key] != e.value);
               if (changedAlloc) {
                 await SyncPlanSyncHelper.applyAllocationsToDb(
                   db: db,
@@ -264,8 +274,7 @@ abstract final class SyncConflictApplier {
         if (rawAlloc != null && rawAlloc.isNotEmpty) {
           final parsedAlloc = <String, int>{
             for (final entry in rawAlloc.entries)
-              if (entry.value is int)
-                entry.key.toString(): entry.value as int,
+              if (entry.value is int) entry.key.toString(): entry.value as int,
           };
           if (parsedAlloc.isNotEmpty) {
             await SyncPlanSyncHelper.applyAllocationsToDb(
