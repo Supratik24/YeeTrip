@@ -22,7 +22,8 @@ abstract final class SyncCycleRunner {
     required Future<RemoteTripSnapshot> Function(
       String tripId, {
       String? inviteCode,
-    }) buildTripSnapshot,
+    })
+    buildTripSnapshot,
     required void Function(RemoteTripSnapshot snapshot)? onLiveSnapshotUpdated,
   }) async {
     if (room == null) {
@@ -162,7 +163,8 @@ abstract final class SyncCycleRunner {
     required Future<RemoteTripSnapshot> Function(
       String tripId, {
       String? inviteCode,
-    }) buildTripSnapshot,
+    })
+    buildTripSnapshot,
   }) async {
     final remoteIdsByType = <SyncEntityType, Set<String>>{
       for (final type in SyncEntityType.values)
