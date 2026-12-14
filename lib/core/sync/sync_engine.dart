@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 import '../../data/local/app_database.dart' hide Traveler;
 import '../../features/trips/domain/trip_model.dart';
 import 'conflict_resolver.dart';
+import 'sync_clock.dart';
 import 'remote_sync_repository.dart';
 import 'rest_remote_sync_repository.dart';
 import 'sync_cycle_runner.dart';
@@ -30,6 +31,10 @@ class SyncEngine {
   final _roomStreamControllers = <String, StreamController<TripSyncRoom?>>{};
   final Map<String, Future<SyncReport>> _inFlightSyncs = {};
   final Map<String, DateTime> _lastSyncedSnapshotTimes = {};
+
+  /// Entity data as last agreed with the room (after a completed sync cycle),
+  /// attached to queued edits as the base for field-level merges.
+  final Map<String, Map<String, dynamic>> _lastAgreedData = {};
   bool _roomsLoaded = false;
 
   /// Optional callback fired whenever local changes push/merge so host LAN server
@@ -46,10 +51,10 @@ class SyncEngine {
     ConflictResolver? resolver,
     SyncRoomStorage? roomStorage,
     Uuid? uuid,
-  })  : _syncQueue = syncQueue ?? SyncQueue(),
-        _resolver = resolver ?? const ConflictResolver(),
-        _roomStorage = roomStorage ?? InMemorySyncRoomStorage(),
-        _uuid = uuid ?? const Uuid();
+  }) : _syncQueue = syncQueue ?? SyncQueue(),
+       _resolver = resolver ?? const ConflictResolver(),
+       _roomStorage = roomStorage ?? InMemorySyncRoomStorage(),
+       _uuid = uuid ?? const Uuid();
 
   SyncQueue get queue => _syncQueue;
   RemoteSyncRepository get remoteSync => _remoteSync;
@@ -88,8 +93,7 @@ class SyncEngine {
     final stored = await _roomStorage.loadRooms();
     for (final entry in stored.entries) {
       _rooms.putIfAbsent(entry.key, () => entry.value);
-      if (entry.value.hasLanPeer &&
-          _remoteSync is HybridRemoteSyncRepository) {
+      if (entry.value.hasLanPeer && _remoteSync is HybridRemoteSyncRepository) {
         _remoteSync.registerLanPeer(
           entry.value.inviteCode,
           entry.value.lanHost,
@@ -312,8 +316,29 @@ class SyncEngine {
       updateRoom: _updateRoom,
       persistQueue: _persistQueue,
       buildTripSnapshot: buildTripSnapshot,
-      onLiveSnapshotUpdated: onLiveSnapshotUpdated,
+      onLiveSnapshotUpdated: (snap) {
+        _rememberAgreedState(snap);
+        onLiveSnapshotUpdated?.call(snap);
+      },
     );
+  }
+
+  void _rememberAgreedState(RemoteTripSnapshot snap) {
+    void put(Iterable<SyncEntityRecord> records) {
+      for (final r in records) {
+        _lastAgreedData[r.entityId] = Map<String, dynamic>.from(r.data);
+      }
+    }
+
+    put([snap.trip]);
+    put(snap.travelers);
+    put(snap.expenses);
+    put(snap.itineraryItems);
+    put(snap.places);
+    put(snap.comments);
+    put(snap.recurringRules);
+    put(snap.checklistItems);
+    put(snap.bookings);
   }
 
   /// Called automatically by expense repositories after SQLite commits. Only
@@ -355,8 +380,7 @@ class SyncEngine {
       tripId: tripId,
       entityType: entityType,
       entityId: entityId,
-      operation:
-          isDelete ? SyncOperationType.delete : SyncOperationType.update,
+      operation: isDelete ? SyncOperationType.delete : SyncOperationType.update,
       data: data ?? const {},
     );
 
@@ -378,7 +402,7 @@ class SyncEngine {
     required SyncOperationType operation,
     required Map<String, dynamic> data,
   }) {
-    final nowUtc = DateTime.now().toUtc();
+    final nowUtc = SyncClock.instance.now();
     _lastSyncedSnapshotTimes[entityId] = nowUtc;
     _syncQueue.enqueue(
       SyncQueueItem(
@@ -391,6 +415,7 @@ class SyncEngine {
         updatedAt: nowUtc,
         payload: data,
         createdAt: nowUtc,
+        basePayload: _lastAgreedData[entityId],
       ),
     );
     unawaited(_persistQueue());
