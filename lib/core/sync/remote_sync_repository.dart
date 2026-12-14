@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'conflict_resolver.dart';
+import 'invite_code.dart';
 import 'sync_models.dart';
 
 /// Data bundle for a full trip snapshot from the remote server.
@@ -72,11 +73,9 @@ class MockRemoteSyncServer implements RemoteSyncRepository {
   final ConflictResolver _resolver;
   final Random _random;
 
-  MockRemoteSyncServer({
-    ConflictResolver? resolver,
-    Random? random,
-  })  : _resolver = resolver ?? const ConflictResolver(),
-        _random = random ?? Random(42);
+  MockRemoteSyncServer({ConflictResolver? resolver, Random? random})
+    : _resolver = resolver ?? const ConflictResolver(),
+      _random = random ?? Random(42);
 
   @override
   bool get isOnline => _isOnline;
@@ -86,15 +85,9 @@ class MockRemoteSyncServer implements RemoteSyncRepository {
     _isOnline = online;
   }
 
-  /// Formats 6-character room code (e.g. "GOA-782" or "MUM-419").
-  String generateInviteCode(String tripName) {
-    final cleanName = tripName.replaceAll(RegExp(r'[^a-zA-Z]'), '').toUpperCase();
-    final prefix = cleanName.length >= 3
-        ? cleanName.substring(0, 3)
-        : cleanName.padRight(3, 'X');
-    final num = (_random.nextInt(900) + 100).toString();
-    return '$prefix-$num';
-  }
+  /// Formats a secure room code (e.g. "GOA-7K2M-9XQ4-HT3P").
+  String generateInviteCode(String tripName) =>
+      InviteCode.generate(tripName, _random);
 
   @override
   Future<String> createSyncRoom({
@@ -176,16 +169,18 @@ class MockRemoteSyncServer implements RemoteSyncRepository {
       trip: room.tripRecord,
       travelers: room.travelers.values.where((t) => !t.isDeleted).toList(),
       expenses: room.expenses.values.where((e) => !e.isDeleted).toList(),
-      itineraryItems:
-          room.itineraryItems.values.where((i) => !i.isDeleted).toList(),
+      itineraryItems: room.itineraryItems.values
+          .where((i) => !i.isDeleted)
+          .toList(),
       places: room.places.values.where((p) => !p.isDeleted).toList(),
       comments: room.comments.values.where((c) => !c.isDeleted).toList(),
-      recurringRules:
-          room.recurringRules.values.where((r) => !r.isDeleted).toList(),
-      checklistItems:
-          room.checklistItems.values.where((c) => !c.isDeleted).toList(),
-      bookings:
-          room.bookings.values.where((b) => !b.isDeleted).toList(),
+      recurringRules: room.recurringRules.values
+          .where((r) => !r.isDeleted)
+          .toList(),
+      checklistItems: room.checklistItems.values
+          .where((c) => !c.isDeleted)
+          .toList(),
+      bookings: room.bookings.values.where((b) => !b.isDeleted).toList(),
     );
   }
 
