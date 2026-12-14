@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/balances/presentation/friend_balances_screen.dart';
 import '../features/bookings/presentation/screens/trip_bookings_screen.dart';
 import '../features/checklists/presentation/screens/trip_checklist_screen.dart';
 import '../features/expenses/presentation/screens/add_edit_expense_screen.dart';
@@ -72,6 +73,10 @@ final appRouter = GoRouter(
         transitionDuration: const Duration(milliseconds: 350),
       ),
       routes: [
+        GoRoute(
+          path: 'balances',
+          builder: (context, state) => const FriendBalancesScreen(),
+        ),
         GoRoute(
           path: 'trips/new',
           builder: (context, state) => const TripSetupScreen(),
@@ -148,6 +153,12 @@ final appRouter = GoRouter(
                   initialCategory: qp['cat'],
                   initialAmountDecimal: qp['amt'],
                   initialNotes: qp['notes'],
+                  initialPayerId: qp['payer'],
+                  initialParticipantIds: qp['with']
+                      ?.split(',')
+                      .where((id) => id.isNotEmpty)
+                      .toSet(),
+                  initialIsPersonal: qp['personal'] == '1',
                 );
               },
             ),
