@@ -4,12 +4,16 @@ import 'dart:math';
 
 import '../app_logger.dart';
 import 'conflict_resolver.dart';
+import 'invite_code.dart';
 import 'local_share_server.dart';
 import 'remote_sync_repository.dart';
+import 'sync_clock.dart';
 import 'sync_models.dart';
 import 'sync_room_storage.dart';
 
-typedef FirebaseAuthTokenProvider = Future<String?> Function({bool forceRefresh});
+typedef FirebaseAuthTokenProvider = Future<String?> Function({
+  bool forceRefresh,
+});
 typedef CurrentUidProvider = String? Function();
 
 class _UnauthorizedRestException implements Exception {
@@ -54,13 +58,14 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
     CloudBackendConfig? initialConfig,
     this._authTokenProvider,
     this._currentUidProvider,
-  })  : _storage = storage ?? SharedPrefsSyncRoomStorage(),
-        _resolver = resolver ?? const ConflictResolver(),
-        _random = random ?? Random.secure(),
-        _config = initialConfig ??
-            (storage is SharedPrefsSyncRoomStorage || storage == null
-                ? SharedPrefsSyncRoomStorage.defaultCloudConfig
-                : const CloudBackendConfig());
+  }) : _storage = storage ?? SharedPrefsSyncRoomStorage(),
+       _resolver = resolver ?? const ConflictResolver(),
+       _random = random ?? Random.secure(),
+       _config =
+           initialConfig ??
+           (storage is SharedPrefsSyncRoomStorage || storage == null
+               ? SharedPrefsSyncRoomStorage.defaultCloudConfig
+               : const CloudBackendConfig());
 
   CloudBackendConfig get config => _config;
   bool get hasCloudBackend => _config.isConfigured;
@@ -104,8 +109,8 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
     final rooms = await _storage.loadRooms();
     for (final room in rooms.values) {
       if (room.hasLanPeer) {
-        _lanHostByCode[room.inviteCode.trim().toUpperCase()] =
-            room.lanHost!.trim();
+        _lanHostByCode[room.inviteCode.trim().toUpperCase()] = room.lanHost!
+            .trim();
       }
     }
   }
@@ -120,15 +125,8 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
     return _config;
   }
 
-  String generateInviteCode(String tripName) {
-    final cleanName =
-        tripName.replaceAll(RegExp(r'[^a-zA-Z]'), '').toUpperCase();
-    final prefix = cleanName.length >= 3
-        ? cleanName.substring(0, 3)
-        : cleanName.padRight(3, 'X');
-    final num = (_random.nextInt(900) + 100).toString();
-    return '$prefix-$num';
-  }
+  String generateInviteCode(String tripName) =>
+      InviteCode.generate(tripName, _random);
 
   /// Registers/refreshes a snapshot in local cache.
   Future<void> cacheSnapshot(RemoteTripSnapshot snapshot) async {
@@ -361,13 +359,25 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
         store[item.entityId] = tombstone;
         restUpdates.add(tombstone);
         applied++;
-      } else if (_resolver.resolveWinner(local: existing, remote: incoming) ==
-          ConflictWinner.remote) {
-        store[item.entityId] = incoming;
-        restUpdates.add(incoming);
-        applied++;
       } else {
-        conflicts++;
+        final winner = _resolver.resolveWinner(
+          local: existing,
+          remote: incoming,
+        );
+        final merged = _mergeAgainstBase(existing, incoming, item, winner);
+        if (merged != null) {
+          if (!identical(merged, existing)) {
+            store[item.entityId] = merged;
+            restUpdates.add(merged);
+          }
+          applied++;
+        } else if (winner == ConflictWinner.remote) {
+          store[item.entityId] = incoming;
+          restUpdates.add(incoming);
+          applied++;
+        } else {
+          conflicts++;
+        }
       }
     }
 
@@ -388,7 +398,19 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
             local: tripRecord,
             remote: incoming,
           );
-          if (winner == ConflictWinner.remote) {
+          final mergedTrip = _mergeAgainstBase(
+            tripRecord,
+            incoming,
+            item,
+            winner,
+          );
+          if (mergedTrip != null) {
+            if (!identical(mergedTrip, tripRecord)) {
+              tripRecord = mergedTrip;
+              restUpdates.add(mergedTrip);
+            }
+            applied++;
+          } else if (winner == ConflictWinner.remote) {
             tripRecord = incoming;
             restUpdates.add(incoming);
             applied++;
@@ -475,8 +497,8 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
       message: hasCloudBackend
           ? 'Synced $applied change(s) to cloud'
           : (lanHost != null && lanHost.isNotEmpty
-              ? 'Synced $applied change(s) over Wi-Fi'
-              : 'Saved $applied change(s) locally ($conflicts conflicts)'),
+                ? 'Synced $applied change(s) over Wi-Fi'
+                : 'Saved $applied change(s) locally ($conflicts conflicts)'),
       itemsPushed: applied,
       conflictsResolved: conflicts,
       timestamp: DateTime.now().toUtc(),
@@ -538,6 +560,40 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
       }
     }
     return changes;
+  }
+
+  /// Field-level three-way merge of a pushed local edit ([incoming]) with
+  /// the room's current record ([existing]). Returns `null` when no base is
+  /// known (falls back to whole-record LWW), and [existing] itself when the
+  /// merge changes nothing.
+  SyncEntityRecord? _mergeAgainstBase(
+    SyncEntityRecord existing,
+    SyncEntityRecord incoming,
+    SyncQueueItem item,
+    ConflictWinner winner,
+  ) {
+    final base = item.basePayload;
+    if (base == null || existing.isDeleted) return null;
+    final mergedData = ConflictResolver.mergeFields(
+      base: base,
+      local: incoming.data,
+      remote: existing.data,
+      winner: winner == ConflictWinner.remote
+          ? ConflictWinner.local
+          : ConflictWinner.remote,
+    );
+    // Nothing new to write: the room already holds the merged state.
+    if (jsonEncode(mergedData) == jsonEncode(existing.data)) return existing;
+    final stamp = SyncClock.instance.now();
+    return existing.copyWith(
+      data: mergedData,
+      version:
+          (existing.version > incoming.version
+              ? existing.version
+              : incoming.version) +
+          1,
+      updatedAt: stamp,
+    );
   }
 
   Future<Uri> _buildRoomUri(
@@ -723,10 +779,7 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
     final client = _httpClient ?? HttpClient();
     client.connectionTimeout = const Duration(seconds: 10);
     try {
-      final uri = await _buildRoomUri(
-        code,
-        forceRefreshAuth: forceRefreshAuth,
-      );
+      final uri = await _buildRoomUri(code, forceRefreshAuth: forceRefreshAuth);
       final req = await client.getUrl(uri);
       final res = await req.close().timeout(const Duration(seconds: 10));
       final text = await utf8.decodeStream(res);
@@ -809,8 +862,7 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
 
   static Map<String, dynamic> _recordsToRestMap(
     List<SyncEntityRecord> records,
-  ) =>
-      {for (final r in records) r.entityId: r.toJson()};
+  ) => {for (final r in records) r.entityId: r.toJson()};
 
   static List<SyncEntityRecord> _parseRestCollection(
     dynamic raw, {
