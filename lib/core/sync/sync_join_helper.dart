@@ -40,7 +40,8 @@ abstract final class SyncJoinHelper {
     required Future<RemoteTripSnapshot> Function(
       String tripId, {
       String? inviteCode,
-    }) buildTripSnapshot,
+    })
+    buildTripSnapshot,
     required void Function(TripSyncRoom room) updateRoom,
     required Future<SyncReport> Function(String tripId) syncTrip,
   }) async {
@@ -117,8 +118,9 @@ abstract final class SyncJoinHelper {
     required String inviteCode,
     required RemoteSyncRepository remoteSync,
     required Future<TripWithDetails> Function(RemoteTripSnapshot snapshot)
-        joinFromSnapshot,
-    required Future<void> Function(String tripId, String? lanHost) attachLanHost,
+    joinFromSnapshot,
+    required Future<void> Function(String tripId, String? lanHost)
+    attachLanHost,
   }) async {
     final parsed = TripInviteCodec.extract(inviteCode);
     if (parsed != null && parsed.hasEmbeddedSnapshot) {
@@ -137,7 +139,8 @@ abstract final class SyncJoinHelper {
 
     final snapshot = await remoteSync.fetchTripByInviteCode(lookupCode);
     if (snapshot == null) {
-      final hasCloud = remoteSync is HybridRemoteSyncRepository &&
+      final hasCloud =
+          remoteSync is HybridRemoteSyncRepository &&
           (await remoteSync.getConfig()).isConfigured;
       throw TripInviteNotFoundException(
         inviteCode: lookupCode,
@@ -167,7 +170,8 @@ abstract final class SyncJoinHelper {
       required String name,
       String? upiVpa,
       bool queueForSync,
-    }) ensureJoiningTraveler,
+    })
+    ensureJoiningTraveler,
     String? joiningTravelerName,
     String? joiningTravelerUpi,
   }) async {
@@ -224,19 +228,20 @@ abstract final class SyncJoinHelper {
       required String travelerId,
       required SyncOperationType operation,
       required Map<String, dynamic> data,
-    }) recordLocalTravelerChange,
+    })
+    recordLocalTravelerChange,
   }) async {
-    final tripExists = await (db.select(db.trips)
-          ..where((t) => t.id.equals(tripId)))
-        .getSingleOrNull();
+    final tripExists = await (db.select(
+      db.trips,
+    )..where((t) => t.id.equals(tripId))).getSingleOrNull();
     if (tripExists == null) return;
 
     final cleanName = name.trim();
     if (cleanName.isEmpty) return;
 
-    final existingTravelers = await (db.select(db.travelers)
-          ..where((t) => t.tripId.equals(tripId)))
-        .get();
+    final existingTravelers = await (db.select(
+      db.travelers,
+    )..where((t) => t.tripId.equals(tripId))).get();
 
     final nameLower = cleanName.toLowerCase();
     final firstNameLower = nameLower.split(' ').first;
@@ -263,8 +268,7 @@ abstract final class SyncJoinHelper {
       if ((matchedUpi == null || matchedUpi.isEmpty) &&
           cleanUpi != null &&
           cleanUpi.isNotEmpty) {
-        await (db.update(db.travelers)
-              ..where((t) => t.id.equals(matchedId!)))
+        await (db.update(db.travelers)..where((t) => t.id.equals(matchedId!)))
             .write(TravelersCompanion(upiVpa: Value(cleanUpi)));
         if (queueForSync) {
           recordLocalTravelerChange(
@@ -283,7 +287,9 @@ abstract final class SyncJoinHelper {
     }
 
     final newId = uuid.v4();
-    await db.into(db.travelers).insert(
+    await db
+        .into(db.travelers)
+        .insert(
           TravelersCompanion.insert(
             id: newId,
             tripId: tripId,
@@ -320,7 +326,8 @@ abstract final class SyncJoinHelper {
     required Future<RemoteTripSnapshot> Function(
       String tripId, {
       String? inviteCode,
-    }) buildTripSnapshot,
+    })
+    buildTripSnapshot,
     required void Function(RemoteTripSnapshot snapshot)? onLiveSnapshotUpdated,
   }) async {
     final records = items
