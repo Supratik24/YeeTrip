@@ -60,3 +60,9 @@
 -dontwarn com.google.errorprone.annotations.**
 -dontwarn org.checkerframework.**
 -dontwarn org.jspecify.annotations.**
+
+# Flutter's optional Play Store deferred-components support references Play
+# Core split-install classes that this app does not ship (no deferred components).
+-dontwarn com.google.android.play.core.splitcompat.**
+-dontwarn com.google.android.play.core.splitinstall.**
+-dontwarn com.google.android.play.core.tasks.**
