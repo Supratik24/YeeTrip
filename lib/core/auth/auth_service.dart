@@ -428,7 +428,7 @@ class AuthService {
 
   /// Google Web / Server Client ID configured in Google Cloud Console.
   static const String googleServerClientId =
-      '673277644230-g3s08484hsr8r8i87q2986tej1216l90.apps.googleusercontent.com';
+      '401112272935-ovstbqu4dct8h6l8bnkuq9enmm5omh1g.apps.googleusercontent.com';
 
   void _setState(AuthState state) {
     _currentState = state;
