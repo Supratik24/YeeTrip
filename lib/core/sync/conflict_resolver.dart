@@ -1,10 +1,10 @@
+import 'dart:convert';
+
+import 'sync_clock.dart';
 import 'sync_models.dart';
 
 /// Conflict resolution outcome.
-enum ConflictWinner {
-  local,
-  remote,
-}
+enum ConflictWinner { local, remote }
 
 /// Pure Dart Last-Write-Wins (LWW) conflict resolver for YeeTrip entities.
 class ConflictResolver {
@@ -15,11 +15,16 @@ class ConflictResolver {
     required SyncEntityRecord local,
     required SyncEntityRecord remote,
   }) {
-    // 1. Primary rule: Greater updatedAt timestamp wins (LWW)
-    if (remote.updatedAt.isAfter(local.updatedAt)) {
+    // 1. Primary rule: Greater updatedAt timestamp wins (LWW). Timestamps
+    // too far in the future (wrong device clock) are capped first so one
+    // misconfigured phone cannot win every conflict.
+    final clock = SyncClock.instance;
+    final remoteAt = clock.clampForCompare(remote.updatedAt);
+    final localAt = clock.clampForCompare(local.updatedAt);
+    if (remoteAt.isAfter(localAt)) {
       return ConflictWinner.remote;
     }
-    if (local.updatedAt.isAfter(remote.updatedAt)) {
+    if (localAt.isAfter(remoteAt)) {
       return ConflictWinner.local;
     }
 
@@ -39,6 +44,49 @@ class ConflictResolver {
         : ConflictWinner.local;
   }
 
+  /// Three-way, field-level merge of an entity's `data` map.
+  ///
+  /// [base] is the last state both sides agreed on. A field changed on only
+  /// one side keeps that side's value, so two people editing *different*
+  /// fields of the same expense both keep their edits. When both sides
+  /// changed the same field, [winner] decides.
+  static Map<String, dynamic> mergeFields({
+    required Map<String, dynamic> base,
+    required Map<String, dynamic> local,
+    required Map<String, dynamic> remote,
+    required ConflictWinner winner,
+  }) {
+    final keys = <String>{...base.keys, ...local.keys, ...remote.keys};
+    final merged = <String, dynamic>{};
+    for (final key in keys) {
+      final b = base[key];
+      final l = local[key];
+      final r = remote[key];
+      final localChanged = !_deepEquals(l, b);
+      final remoteChanged = !_deepEquals(r, b);
+      final Object? value;
+      if (localChanged && !remoteChanged) {
+        value = l;
+      } else if (remoteChanged && !localChanged) {
+        value = r;
+      } else {
+        value = winner == ConflictWinner.local ? l : r;
+      }
+      if (value != null || local.containsKey(key) || remote.containsKey(key)) {
+        merged[key] = value;
+      }
+    }
+    return merged;
+  }
+
+  static bool _deepEquals(Object? a, Object? b) {
+    if (identical(a, b)) return true;
+    if (a is Map || a is List || b is Map || b is List) {
+      return jsonEncode(a) == jsonEncode(b);
+    }
+    return a == b;
+  }
+
   /// Merges local and remote entity records, returning the winning record.
   SyncEntityRecord merge({
     required SyncEntityRecord local,
@@ -48,15 +96,13 @@ class ConflictResolver {
     final base = winner == ConflictWinner.remote ? remote : local;
 
     // Highest version + 1 when merging
-    final nextVersion = (remote.version > local.version ? remote.version : local.version) + 1;
+    final nextVersion =
+        (remote.version > local.version ? remote.version : local.version) + 1;
     final latestTime = remote.updatedAt.isAfter(local.updatedAt)
         ? remote.updatedAt
         : local.updatedAt;
 
-    return base.copyWith(
-      version: nextVersion,
-      updatedAt: latestTime,
-    );
+    return base.copyWith(version: nextVersion, updatedAt: latestTime);
   }
 
   /// Reconciles expense splits to strictly ensure sum(splits) == amountPaise.
@@ -68,10 +114,7 @@ class ConflictResolver {
   }) {
     if (splits.isEmpty) {
       return [
-        {
-          'travelerId': paidByTravelerId,
-          'sharePaise': amountPaise,
-        }
+        {'travelerId': paidByTravelerId, 'sharePaise': amountPaise},
       ];
     }
 
