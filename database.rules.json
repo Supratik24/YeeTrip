@@ -5,10 +5,10 @@
     "yeetrip_rooms": {
       "$roomCode": {
         ".read": "auth != null && data.child('members').child(auth.uid).val() === true",
-        ".write": "auth != null && (!data.exists() || data.child('members').child(auth.uid).val() === true)",
+        ".write": "auth != null && ((!data.exists() && $roomCode.length === 18 && $roomCode.matches(/^[A-Z][A-Z][A-Z]-[2-9A-HJKMNP-Z]+-[2-9A-HJKMNP-Z]+-[2-9A-HJKMNP-Z]+$/) && newData.child('members').child(auth.uid).val() === true) || data.child('members').child(auth.uid).val() === true)",
         "members": {
           "$uid": {
-            ".write": "auth != null && (auth.uid === $uid || data.parent().child(auth.uid).val() === true)",
+            ".write": "auth != null && root.child('yeetrip_rooms').child($roomCode).child('trip').exists() && (auth.uid === $uid || data.parent().child(auth.uid).val() === true)",
             ".validate": "newData.isBoolean()"
           }
         }
