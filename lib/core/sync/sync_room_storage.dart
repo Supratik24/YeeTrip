@@ -31,11 +31,11 @@ class CloudBackendConfig {
   }
 
   Map<String, dynamic> toJson() => {
-        'serverUrl': serverUrl.trim(),
-        if (authToken != null && authToken!.trim().isNotEmpty)
-          'authToken': authToken!.trim(),
-        if (disabledExplicitly) 'disabledExplicitly': true,
-      };
+    'serverUrl': serverUrl.trim(),
+    if (authToken != null && authToken!.trim().isNotEmpty)
+      'authToken': authToken!.trim(),
+    if (disabledExplicitly) 'disabledExplicitly': true,
+  };
 
   factory CloudBackendConfig.fromJson(Map<String, dynamic> json) {
     return CloudBackendConfig(
@@ -72,14 +72,15 @@ class SharedPrefsSyncRoomStorage implements SyncRoomStorage {
     'CLOUD_SYNC_URL',
     defaultValue: 'https://yeetrip-sync-default-rtdb.firebaseio.com',
   );
-  static const _envCloudAuth =
-      String.fromEnvironment('CLOUD_SYNC_AUTH', defaultValue: '');
+  static const _envCloudAuth = String.fromEnvironment(
+    'CLOUD_SYNC_AUTH',
+    defaultValue: '',
+  );
 
   static CloudBackendConfig get defaultCloudConfig => CloudBackendConfig(
-        serverUrl: _envCloudUrl.trim(),
-        authToken:
-            _envCloudAuth.trim().isNotEmpty ? _envCloudAuth.trim() : null,
-      );
+    serverUrl: _envCloudUrl.trim(),
+    authToken: _envCloudAuth.trim().isNotEmpty ? _envCloudAuth.trim() : null,
+  );
 
   @override
   Future<Map<String, TripSyncRoom>> loadRooms() async {
@@ -142,8 +143,9 @@ class SharedPrefsSyncRoomStorage implements SyncRoomStorage {
       if (raw != null && raw.isNotEmpty) {
         final decoded = jsonDecode(raw);
         if (decoded is Map) {
-          final parsed =
-              CloudBackendConfig.fromJson(Map<String, dynamic>.from(decoded));
+          final parsed = CloudBackendConfig.fromJson(
+            Map<String, dynamic>.from(decoded),
+          );
           if (parsed.disabledExplicitly || parsed.isConfigured) {
             return parsed;
           }
@@ -234,23 +236,23 @@ class SharedPrefsSyncRoomStorage implements SyncRoomStorage {
   }
 
   static Map<String, dynamic> _snapshotToJson(RemoteTripSnapshot snap) => {
-        'inviteCode': snap.inviteCode,
-        'trip': snap.trip.toJson(),
-        'travelers': snap.travelers.map((t) => t.toJson()).toList(),
-        'expenses': snap.expenses.map((e) => e.toJson()).toList(),
-        if (snap.itineraryItems.isNotEmpty)
-          'itineraryItems': snap.itineraryItems.map((i) => i.toJson()).toList(),
-        if (snap.places.isNotEmpty)
-          'places': snap.places.map((p) => p.toJson()).toList(),
-        if (snap.comments.isNotEmpty)
-          'comments': snap.comments.map((c) => c.toJson()).toList(),
-        if (snap.recurringRules.isNotEmpty)
-          'recurringRules': snap.recurringRules.map((r) => r.toJson()).toList(),
-        if (snap.checklistItems.isNotEmpty)
-          'checklistItems': snap.checklistItems.map((c) => c.toJson()).toList(),
-        if (snap.bookings.isNotEmpty)
-          'bookings': snap.bookings.map((b) => b.toJson()).toList(),
-      };
+    'inviteCode': snap.inviteCode,
+    'trip': snap.trip.toJson(),
+    'travelers': snap.travelers.map((t) => t.toJson()).toList(),
+    'expenses': snap.expenses.map((e) => e.toJson()).toList(),
+    if (snap.itineraryItems.isNotEmpty)
+      'itineraryItems': snap.itineraryItems.map((i) => i.toJson()).toList(),
+    if (snap.places.isNotEmpty)
+      'places': snap.places.map((p) => p.toJson()).toList(),
+    if (snap.comments.isNotEmpty)
+      'comments': snap.comments.map((c) => c.toJson()).toList(),
+    if (snap.recurringRules.isNotEmpty)
+      'recurringRules': snap.recurringRules.map((r) => r.toJson()).toList(),
+    if (snap.checklistItems.isNotEmpty)
+      'checklistItems': snap.checklistItems.map((c) => c.toJson()).toList(),
+    if (snap.bookings.isNotEmpty)
+      'bookings': snap.bookings.map((b) => b.toJson()).toList(),
+  };
 
   static List<SyncEntityRecord> _decodeList(dynamic raw) =>
       (raw as List? ?? const [])
