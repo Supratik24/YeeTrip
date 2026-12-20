@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import '../../../../core/widgets/motion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -199,7 +200,7 @@ class _BudgetSlidersScreenState extends ConsumerState<BudgetSlidersScreen> {
       body: ResponsiveCenter(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        children: [
+        children: staggerChildren([
           // Total check header
           Card(
             child: Padding(
@@ -388,7 +389,7 @@ class _BudgetSlidersScreenState extends ConsumerState<BudgetSlidersScreen> {
               ),
             );
           }),
-        ],
+        ]),
       ),
     ),
   );
