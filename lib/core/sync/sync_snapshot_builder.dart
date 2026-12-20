@@ -12,22 +12,22 @@ abstract final class SyncSnapshotBuilder {
     required String? resolvedInviteCode,
     required Map<String, DateTime> lastSyncedSnapshotTimes,
   }) async {
-    final tripRow = await (db.select(db.trips)
-          ..where((t) => t.id.equals(tripId)))
-        .getSingleOrNull();
+    final tripRow = await (db.select(
+      db.trips,
+    )..where((t) => t.id.equals(tripId))).getSingleOrNull();
     if (tripRow == null) {
       throw Exception('Trip not found locally: $tripId');
     }
 
-    final travelerRows = await (db.select(db.travelers)
-          ..where((t) => t.tripId.equals(tripId)))
-        .get();
-    final allocationRows = await (db.select(db.categoryAllocations)
-          ..where((c) => c.tripId.equals(tripId)))
-        .get();
-    final expenseRows = await (db.select(db.expenses)
-          ..where((e) => e.tripId.equals(tripId)))
-        .get();
+    final travelerRows = await (db.select(
+      db.travelers,
+    )..where((t) => t.tripId.equals(tripId))).get();
+    final allocationRows = await (db.select(
+      db.categoryAllocations,
+    )..where((c) => c.tripId.equals(tripId))).get();
+    final expenseRows = await (db.select(
+      db.expenses,
+    )..where((e) => e.tripId.equals(tripId))).get();
 
     final allocationsMap = <String, int>{
       for (final a in allocationRows) a.category: a.percent,
@@ -77,18 +77,17 @@ abstract final class SyncSnapshotBuilder {
 
     final expenseRecords = <SyncEntityRecord>[];
     for (final exp in expenseRows) {
-      final splits = await (db.select(db.expenseSplits)
-            ..where((s) => s.expenseId.equals(exp.id)))
-          .get();
+      final splits = await (db.select(
+        db.expenseSplits,
+      )..where((s) => s.expenseId.equals(exp.id))).get();
 
       expenseRecords.add(
         recordFromExpenseRow(
           exp,
           splits
-              .map((s) => {
-                    'travelerId': s.travelerId,
-                    'sharePaise': s.sharePaise,
-                  })
+              .map(
+                (s) => {'travelerId': s.travelerId, 'sharePaise': s.sharePaise},
+              )
               .toList(),
           updatedAt: lastSyncedSnapshotTimes[exp.id] ?? exp.createdAt.toUtc(),
         ),
@@ -150,8 +149,9 @@ abstract final class SyncSnapshotBuilder {
 
   static String generateFallbackCode(String tripName) {
     final clean = tripName.replaceAll(RegExp(r'[^a-zA-Z]'), '').toUpperCase();
-    final prefix =
-        clean.length >= 3 ? clean.substring(0, 3) : clean.padRight(3, 'X');
+    final prefix = clean.length >= 3
+        ? clean.substring(0, 3)
+        : clean.padRight(3, 'X');
     return '$prefix-101';
   }
 }
