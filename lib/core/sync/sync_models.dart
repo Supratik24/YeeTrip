@@ -1,19 +1,10 @@
 import 'package:flutter/foundation.dart';
 
 /// Sync status of a trip.
-enum SyncStatus {
-  synced,
-  syncing,
-  offline,
-  error,
-}
+enum SyncStatus { synced, syncing, offline, error }
 
 /// Operation type for a sync change.
-enum SyncOperationType {
-  create,
-  update,
-  delete,
-}
+enum SyncOperationType { create, update, delete }
 
 /// Entity types that participate in sync.
 enum SyncEntityType {
@@ -60,14 +51,14 @@ class SyncEntityRecord {
   });
 
   Map<String, dynamic> toJson() => {
-        'entityId': entityId,
-        'entityType': entityType.name,
-        'tripId': tripId,
-        'version': version,
-        'updatedAt': updatedAt.toUtc().toIso8601String(),
-        'isDeleted': isDeleted,
-        'data': data,
-      };
+    'entityId': entityId,
+    'entityType': entityType.name,
+    'tripId': tripId,
+    'version': version,
+    'updatedAt': updatedAt.toUtc().toIso8601String(),
+    'isDeleted': isDeleted,
+    'data': data,
+  };
 
   factory SyncEntityRecord.fromJson(Map<String, dynamic> json) {
     return SyncEntityRecord(
@@ -147,24 +138,23 @@ class TripSyncRoom {
       createdAt: createdAt ?? this.createdAt,
       lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
       status: status ?? this.status,
-      pendingChangesCount:
-          pendingChangesCount ?? this.pendingChangesCount,
+      pendingChangesCount: pendingChangesCount ?? this.pendingChangesCount,
       lanHost: clearLanHost ? null : (lanHost ?? this.lanHost),
       wifiServerEnabled: wifiServerEnabled ?? this.wifiServerEnabled,
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'tripId': tripId,
-        'inviteCode': inviteCode,
-        'createdAt': createdAt.toUtc().toIso8601String(),
-        'lastSyncedAt': lastSyncedAt?.toUtc().toIso8601String(),
-        'status': status.name,
-        'pendingChangesCount': pendingChangesCount,
-        if (lanHost != null && lanHost!.trim().isNotEmpty)
-          'lanHost': lanHost!.trim(),
-        if (wifiServerEnabled) 'wifiServerEnabled': true,
-      };
+    'tripId': tripId,
+    'inviteCode': inviteCode,
+    'createdAt': createdAt.toUtc().toIso8601String(),
+    'lastSyncedAt': lastSyncedAt?.toUtc().toIso8601String(),
+    'status': status.name,
+    'pendingChangesCount': pendingChangesCount,
+    if (lanHost != null && lanHost!.trim().isNotEmpty)
+      'lanHost': lanHost!.trim(),
+    if (wifiServerEnabled) 'wifiServerEnabled': true,
+  };
 
   factory TripSyncRoom.fromJson(Map<String, dynamic> json) {
     return TripSyncRoom(
@@ -198,6 +188,10 @@ class SyncQueueItem {
   final Map<String, dynamic> payload;
   final DateTime createdAt;
 
+  /// Entity data as last agreed with the room before this local edit, used
+  /// for field-level three-way merges. `null` when unknown.
+  final Map<String, dynamic>? basePayload;
+
   const SyncQueueItem({
     required this.id,
     required this.tripId,
@@ -208,19 +202,21 @@ class SyncQueueItem {
     required this.updatedAt,
     required this.payload,
     required this.createdAt,
+    this.basePayload,
   });
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'tripId': tripId,
-        'entityType': entityType.name,
-        'entityId': entityId,
-        'operation': operation.name,
-        'version': version,
-        'updatedAt': updatedAt.toUtc().toIso8601String(),
-        'payload': payload,
-        'createdAt': createdAt.toUtc().toIso8601String(),
-      };
+    'id': id,
+    'tripId': tripId,
+    'entityType': entityType.name,
+    'entityId': entityId,
+    'operation': operation.name,
+    'version': version,
+    'updatedAt': updatedAt.toUtc().toIso8601String(),
+    'payload': payload,
+    'createdAt': createdAt.toUtc().toIso8601String(),
+    if (basePayload != null) 'basePayload': basePayload,
+  };
 
   factory SyncQueueItem.fromJson(Map<String, dynamic> json) {
     return SyncQueueItem(
@@ -237,6 +233,9 @@ class SyncQueueItem {
       updatedAt: DateTime.parse(json['updatedAt'] as String),
       payload: Map<String, dynamic>.from(json['payload'] as Map),
       createdAt: DateTime.parse(json['createdAt'] as String),
+      basePayload: json['basePayload'] is Map
+          ? Map<String, dynamic>.from(json['basePayload'] as Map)
+          : null,
     );
   }
 }
