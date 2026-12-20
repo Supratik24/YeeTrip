@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import '../../../../core/widgets/motion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -110,7 +111,7 @@ class DashboardScreen extends ConsumerWidget {
           return ResponsiveCenter(
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-              children: [
+              children: staggerChildren([
                 if (hasCover || hasDest || dateSpan != null || effectiveTrip.isCompleted) ...[
                   _DashboardTripHeader(
                     trip: effectiveTrip,
@@ -183,7 +184,7 @@ class DashboardScreen extends ConsumerWidget {
 
                 // 5. Pie Chart of Planned Category Split
                 CategoryPieChart(trip: effectiveTrip),
-              ],
+              ]),
             ),
           );
         },
