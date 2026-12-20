@@ -59,6 +59,8 @@ class SyncQueue {
         updatedAt: item.updatedAt,
         payload: item.payload,
         createdAt: prev.createdAt,
+        // Keep the oldest base: it is what the room last agreed on.
+        basePayload: prev.basePayload ?? item.basePayload,
       );
       return;
     }
