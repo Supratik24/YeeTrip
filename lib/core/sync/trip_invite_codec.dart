@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io' show zlib;
 
+import 'invite_code.dart';
 import 'remote_sync_repository.dart';
 import 'sync_models.dart';
 
@@ -63,21 +64,14 @@ class TripInviteCodec {
     caseSensitive: false,
   );
   static final RegExp _codeInTextPattern = RegExp(
-    r'(?:invite\s*code|code)\s*[:\-]?\s*([A-Z0-9]{3}-?[A-Z0-9]{3})',
+    '(?:invite\\s*code|code)\\s*[:\\-]?\\s*(${InviteCode.textPattern})',
     caseSensitive: false,
   );
 
-  /// Normalizes `GOA782` or `goa-782` -> `GOA-782`. Returns `null` if invalid.
-  static String? normalizeInviteCode(String input) {
-    final clean = input.trim().toUpperCase().replaceAll(' ', '');
-    if (RegExp(r'^[A-Z0-9]{3}-[A-Z0-9]{3}$').hasMatch(clean)) {
-      return clean;
-    }
-    if (RegExp(r'^[A-Z0-9]{6}$').hasMatch(clean)) {
-      return '${clean.substring(0, 3)}-${clean.substring(3)}';
-    }
-    return null;
-  }
+  /// Normalizes `GOA-7K2M-9XQ4-HT3P`, `goa7k2m9xq4ht3p` or legacy `GOA782`.
+  /// Returns `null` if invalid.
+  static String? normalizeInviteCode(String input) =>
+      InviteCode.normalize(input);
 
   /// Compresses [snapshot] into a URL-safe base64 payload string (`p=...`).
   static String encodeCompressedPayload(
@@ -137,8 +131,7 @@ class TripInviteCodec {
           if (d['tags'] is List && (d['tags'] as List).isNotEmpty)
             'tg': d['tags'],
           if (d['originalCurrency'] != null) 'oc': d['originalCurrency'],
-          if (d['originalAmountPaise'] != null)
-            'oa': d['originalAmountPaise'],
+          if (d['originalAmountPaise'] != null) 'oa': d['originalAmountPaise'],
           if (d['exchangeRate'] != null) 'er': d['exchangeRate'],
           if (d['isPersonal'] == true) 'ip': true,
           'ca': _toEpochMs(d['createdAt'] as String?),
@@ -161,10 +154,7 @@ class TripInviteCodec {
     return Uri(
       scheme: 'yeetrip',
       host: 'join',
-      queryParameters: {
-        'code': snapshot.inviteCode,
-        'p': payload,
-      },
+      queryParameters: {'code': snapshot.inviteCode, 'p': payload},
     ).toString();
   }
 
@@ -181,7 +171,9 @@ class TripInviteCodec {
     int maxLength = defaultMaxQrUriLength,
     String? lanHost,
   }) {
-    final cleanHost = lanHost?.trim().isNotEmpty == true ? lanHost!.trim() : null;
+    final cleanHost = lanHost?.trim().isNotEmpty == true
+        ? lanHost!.trim()
+        : null;
     final totalExpenses = snapshot.expenses.length;
     if (!includeExpenses) {
       final compactUri = Uri(
@@ -259,10 +251,7 @@ class TripInviteCodec {
         uri: Uri(
           scheme: 'yeetrip',
           host: 'join',
-          queryParameters: {
-            'code': snapshot.inviteCode,
-            'host': ?cleanHost,
-          },
+          queryParameters: {'code': snapshot.inviteCode, 'host': ?cleanHost},
         ).toString(),
         includesAllExpenses: false,
         includedExpenseCount: 0,
@@ -352,7 +341,8 @@ class TripInviteCodec {
           'createdAt': createdAt.toUtc().toIso8601String(),
           if (tMap['dest'] != null) 'destination': tMap['dest'],
           if (tMap['st'] != null) 'status': tMap['st'],
-          if (startDate != null) 'startDate': startDate.toUtc().toIso8601String(),
+          if (startDate != null)
+            'startDate': startDate.toUtc().toIso8601String(),
           if (endDate != null) 'endDate': endDate.toUtc().toIso8601String(),
           if (tMap['en'] != null) 'emergencyNotes': tMap['en'],
           'categoryAllocations': allocMap,
@@ -509,8 +499,9 @@ class TripInviteCodec {
     if (lanMatch != null) {
       final hostPort = lanMatch.group(1)!;
       final codeHint = _codeInTextPattern.firstMatch(trimmed)?.group(1);
-      final normalizedCode =
-          codeHint != null ? normalizeInviteCode(codeHint) : null;
+      final normalizedCode = codeHint != null
+          ? normalizeInviteCode(codeHint)
+          : null;
       return ParsedInviteInput(
         inviteCode: normalizedCode ?? 'WIFI-01',
         lanHost: hostPort,
