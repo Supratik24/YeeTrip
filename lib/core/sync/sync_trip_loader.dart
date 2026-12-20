@@ -18,15 +18,17 @@ abstract final class SyncTripLoader {
     final tripData = snapshot.trip.data;
     final tripId = snapshot.trip.tripId;
 
-    final existing = await (db.select(db.trips)
-          ..where((t) => t.id.equals(tripId)))
-        .getSingleOrNull();
+    final existing = await (db.select(
+      db.trips,
+    )..where((t) => t.id.equals(tripId))).getSingleOrNull();
 
     await db.transaction(() async {
       if (existing == null) {
         final startStr = tripData['startDate'] as String?;
         final endStr = tripData['endDate'] as String?;
-        await db.into(db.trips).insert(
+        await db
+            .into(db.trips)
+            .insert(
               TripsCompanion(
                 id: Value(tripId),
                 name: Value(tripData['name'] as String),
@@ -51,7 +53,9 @@ abstract final class SyncTripLoader {
         final rawAlloc = tripData['categoryAllocations'] as Map?;
         if (rawAlloc != null) {
           for (final entry in rawAlloc.entries) {
-            await db.into(db.categoryAllocations).insertOnConflictUpdate(
+            await db
+                .into(db.categoryAllocations)
+                .insertOnConflictUpdate(
                   CategoryAllocationsCompanion(
                     tripId: Value(tripId),
                     category: Value(entry.key.toString()),
@@ -144,11 +148,13 @@ abstract final class SyncTripLoader {
     final upiVpa = record.data['upiVpa'] as String?;
     final phone = record.data['phone'] as String?;
 
-    final existing = await (db.select(db.travelers)
-          ..where((row) => row.id.equals(record.entityId)))
-        .getSingleOrNull();
+    final existing = await (db.select(
+      db.travelers,
+    )..where((row) => row.id.equals(record.entityId))).getSingleOrNull();
     if (existing == null) {
-      await db.into(db.travelers).insert(
+      await db
+          .into(db.travelers)
+          .insert(
             TravelersCompanion(
               id: Value(record.entityId),
               tripId: Value(tripId),
@@ -162,16 +168,16 @@ abstract final class SyncTripLoader {
 
     final needsUpi =
         (existing.upiVpa == null || existing.upiVpa!.isEmpty) &&
-            upiVpa != null &&
-            upiVpa.isNotEmpty;
+        upiVpa != null &&
+        upiVpa.isNotEmpty;
     final needsPhone =
         (existing.phone == null || existing.phone!.isEmpty) &&
-            phone != null &&
-            phone.isNotEmpty;
+        phone != null &&
+        phone.isNotEmpty;
     if (needsUpi || needsPhone || existing.name != name) {
-      await (db.update(db.travelers)
-            ..where((row) => row.id.equals(record.entityId)))
-          .write(
+      await (db.update(
+        db.travelers,
+      )..where((row) => row.id.equals(record.entityId))).write(
         TravelersCompanion(
           name: Value(name),
           upiVpa: needsUpi ? Value(upiVpa) : const Value.absent(),
@@ -189,13 +195,15 @@ abstract final class SyncTripLoader {
     required SyncEntityRecord expRecord,
     required Map<String, DateTime> lastSyncedSnapshotTimes,
   }) async {
-    final existingExp = await (db.select(db.expenses)
-          ..where((row) => row.id.equals(expRecord.entityId)))
-        .getSingleOrNull();
+    final existingExp = await (db.select(
+      db.expenses,
+    )..where((row) => row.id.equals(expRecord.entityId))).getSingleOrNull();
     if (existingExp != null) return false;
 
     final expData = expRecord.data;
-    await db.into(db.expenses).insert(
+    await db
+        .into(db.expenses)
+        .insert(
           ExpensesCompanion(
             id: Value(expRecord.entityId),
             tripId: Value(tripId),
@@ -209,26 +217,23 @@ abstract final class SyncTripLoader {
             notes: Value(expData['notes'] as String?),
             tagsJson: Value(
               DriftExpenseRepository.encodeTags(
-                (expData['tags'] as List? ?? const [])
-                    .map((e) => e.toString()),
+                (expData['tags'] as List? ?? const []).map((e) => e.toString()),
               ),
             ),
             originalCurrency: Value(expData['originalCurrency'] as String?),
             originalAmountPaise: Value(expData['originalAmountPaise'] as int?),
-            exchangeRate: Value(
-              (expData['exchangeRate'] as num?)?.toDouble(),
-            ),
+            exchangeRate: Value((expData['exchangeRate'] as num?)?.toDouble()),
             isPersonal: Value(expData['isPersonal'] as bool? ?? false),
-            createdAt: Value(
-              DateTime.parse(expData['createdAt'] as String),
-            ),
+            createdAt: Value(DateTime.parse(expData['createdAt'] as String)),
           ),
         );
 
     final rawSplits = expData['splits'] as List? ?? [];
     for (final s in rawSplits) {
       final splitMap = Map<String, dynamic>.from(s as Map);
-      await db.into(db.expenseSplits).insertOnConflictUpdate(
+      await db
+          .into(db.expenseSplits)
+          .insertOnConflictUpdate(
             ExpenseSplitsCompanion(
               expenseId: Value(expRecord.entityId),
               travelerId: Value(splitMap['travelerId'] as String),
@@ -245,19 +250,19 @@ abstract final class SyncTripLoader {
     required RemoteTripSnapshot snapshot,
   }) async {
     final tripId = snapshot.trip.tripId;
-    final tripRow = await (db.select(db.trips)
-          ..where((t) => t.id.equals(tripId)))
-        .getSingleOrNull();
+    final tripRow = await (db.select(
+      db.trips,
+    )..where((t) => t.id.equals(tripId))).getSingleOrNull();
     if (tripRow != null) {
-      final travs = await (db.select(db.travelers)
-            ..where((t) => t.tripId.equals(tripId)))
-          .get();
-      final allocs = await (db.select(db.categoryAllocations)
-            ..where((c) => c.tripId.equals(tripId)))
-          .get();
-      final exps = await (db.select(db.expenses)
-            ..where((e) => e.tripId.equals(tripId)))
-          .get();
+      final travs = await (db.select(
+        db.travelers,
+      )..where((t) => t.tripId.equals(tripId))).get();
+      final allocs = await (db.select(
+        db.categoryAllocations,
+      )..where((c) => c.tripId.equals(tripId))).get();
+      final exps = await (db.select(
+        db.expenses,
+      )..where((e) => e.tripId.equals(tripId))).get();
       final spent = exps
           .where((e) => e.confirmed && e.source != 'settlement')
           .fold<int>(0, (s, e) => s + e.amountPaise);
