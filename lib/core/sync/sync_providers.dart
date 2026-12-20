@@ -57,8 +57,8 @@ class CloudBackendConfigNotifier extends Notifier<CloudBackendConfig> {
 
 final cloudBackendConfigProvider =
     NotifierProvider<CloudBackendConfigNotifier, CloudBackendConfig>(
-  CloudBackendConfigNotifier.new,
-);
+      CloudBackendConfigNotifier.new,
+    );
 
 /// Provider for remote cloud sync server (local persistent cache + Firebase RTDB REST).
 final remoteSyncRepositoryProvider = Provider<RemoteSyncRepository>((ref) {
@@ -93,15 +93,19 @@ final syncEngineProvider = Provider<SyncEngine>((ref) {
 });
 
 /// Reactive stream of sync room metadata for a trip.
-final tripSyncRoomProvider =
-    StreamProvider.family<TripSyncRoom?, String>((ref, tripId) {
+final tripSyncRoomProvider = StreamProvider.family<TripSyncRoom?, String>((
+  ref,
+  tripId,
+) {
   final engine = ref.watch(syncEngineProvider);
   return engine.watchSyncRoom(tripId);
 });
 
 /// Reactive stream of sync status for a trip.
-final tripSyncStatusProvider =
-    StreamProvider.family<SyncStatus, String>((ref, tripId) {
+final tripSyncStatusProvider = StreamProvider.family<SyncStatus, String>((
+  ref,
+  tripId,
+) {
   final engine = ref.watch(syncEngineProvider);
   return engine.watchSyncStatus(tripId);
 });
