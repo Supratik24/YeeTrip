@@ -1,6 +1,6 @@
 # YeeTrip
 
-**YeeTrip** is an offline-first group trip budget, expense-splitting, and itinerary planning Flutter app tailored for Indian travelers (`INR ₹` with exact integer paise math and Indian numbering like `₹1,25,000`).
+**YeeTrip** is an offline-first group trip budget, expense-splitting, and itinerary planning Flutter app tailored for Indian travelers (`INR ₹` with exact integer paise math and Indian numbering like   `₹1,25,000`).
 
 Core trip planning, budgeting, expense splitting, settle-up, maps, on-device OCR, and local Wi-Fi sharing run **without creating an account or setting up Firebase**. Cloud authentication, Gemini Vision AI receipt parsing, and Realtime Database sync require completing your own Firebase project setup (see [Setup](#setup)).
 
