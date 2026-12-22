@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../core/widgets/motion.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
@@ -210,7 +211,7 @@ class _ExpenseCommentsSheetState extends ConsumerState<ExpenseCommentsSheet> {
                   return ListView.separated(
                     itemCount: comments.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 8),
-                    itemBuilder: (context, index) {
+                    itemBuilder: staggered((context, index) {
                       final comment = comments[index];
                       return _CommentTile(
                         comment: comment,
@@ -224,7 +225,7 @@ class _ExpenseCommentsSheetState extends ConsumerState<ExpenseCommentsSheet> {
                             .read(expenseCommentRepositoryProvider)
                             .deleteComment(comment.id),
                       );
-                    },
+                    }),
                   );
                 },
               ),
