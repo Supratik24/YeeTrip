@@ -30,6 +30,9 @@ class ExpenseFormController {
 
   bool useForeignCurrency = false;
   String foreignCurrencyCode = 'USD';
+  bool isLiveFxRate = false;
+  bool isFetchingFxRate = false;
+  bool isPersonal = false;
   bool isRecurringDaily = false;
   bool generateAllRecurringNow = false;
 
@@ -49,12 +52,22 @@ class ExpenseFormController {
   bool hasManuallyChangedCategory = false;
   CategoryPrediction? smartPrediction;
 
+  // Prefill from quick add, applied once travelers are known.
+  String? _pendingPayerId;
+  Set<String>? _pendingParticipantIds;
+
   void applyInitialValues({
     String? initialDescription,
     String? initialCategory,
     String? initialAmountDecimal,
     String? initialNotes,
+    String? initialPayerId,
+    Set<String>? initialParticipantIds,
+    bool initialIsPersonal = false,
   }) {
+    _pendingPayerId = initialPayerId;
+    _pendingParticipantIds = initialParticipantIds;
+    if (initialIsPersonal) isPersonal = true;
     if (initialDescription != null && initialDescription.isNotEmpty) {
       descriptionController.text = initialDescription;
     }
@@ -93,6 +106,10 @@ class ExpenseFormController {
     ExpenseWithSplits? existing,
   ]) {
     if (travelers.isEmpty) return;
+    final pendingPayer = _pendingPayerId;
+    if (pendingPayer != null && travelers.any((t) => t.id == pendingPayer)) {
+      paidByTravelerId ??= pendingPayer;
+    }
     paidByTravelerId ??= existing?.paidBy ?? travelers.first.id;
     if (initializedFromExisting) return;
 
@@ -103,6 +120,7 @@ class ExpenseFormController {
       selectedDate = existing.createdAt;
       paidByTravelerId = existing.paidBy;
       receiptImagePath = existing.receiptImagePath;
+      isPersonal = existing.isPersonal;
       notesController.text = existing.notes ?? '';
       selectedTags
         ..clear()
@@ -130,6 +148,14 @@ class ExpenseFormController {
       percent: percentControllers,
       weights: sharesWeights,
     ).populate(travelers: travelers, existing: existing);
+    final pendingWith = _pendingParticipantIds
+        ?.where((id) => travelers.any((t) => t.id == id))
+        .toSet();
+    if (existing == null && pendingWith != null && pendingWith.isNotEmpty) {
+      equalIncludedTravelers
+        ..clear()
+        ..addAll(pendingWith);
+    }
     initializedFromExisting = true;
   }
 
@@ -198,6 +224,15 @@ class ExpenseFormController {
     required String expenseId,
     required TripWithDetails trip,
   }) {
+    if (isPersonal && trip.travelers.isNotEmpty) {
+      return [
+        ExpenseSplitModel(
+          expenseId: expenseId,
+          travelerId: paidByTravelerId ?? trip.travelers.first.id,
+          sharePaise: amountPaise,
+        ),
+      ];
+    }
     return ExpenseSplitBuilder.calculateSplits(
       splitMode: splitMode,
       totalPaise: amountPaise,
