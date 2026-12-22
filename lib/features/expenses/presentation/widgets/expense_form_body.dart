@@ -27,6 +27,8 @@ class ExpenseFormBody extends StatelessWidget {
   final ValueChanged<bool> onToggleForeignCurrency;
   final ValueChanged<String> onForeignCurrencyChanged;
   final VoidCallback onForeignInputChanged;
+  final VoidCallback? onRefreshFxRate;
+  final ValueChanged<bool> onTogglePersonal;
   final VoidCallback onRemoveReceipt;
   final ValueChanged<ImageSource> onPickReceiptPhoto;
   final ValueChanged<String> onToggleTag;
@@ -40,6 +42,7 @@ class ExpenseFormBody extends StatelessWidget {
   final VoidCallback onAddItem;
   final ValueChanged<ReceiptLineItem> onToggleAssignAll;
   final ValueChanged<ReceiptLineItem> onRemoveItem;
+  final ValueChanged<ReceiptLineItem>? onAddCharge;
   final void Function(String itemId, String travelerId, bool selected)
       onToggleItemAssignee;
   final VoidCallback onSave;
@@ -59,6 +62,8 @@ class ExpenseFormBody extends StatelessWidget {
     required this.onToggleForeignCurrency,
     required this.onForeignCurrencyChanged,
     required this.onForeignInputChanged,
+    this.onRefreshFxRate,
+    required this.onTogglePersonal,
     required this.onRemoveReceipt,
     required this.onPickReceiptPhoto,
     required this.onToggleTag,
@@ -72,6 +77,7 @@ class ExpenseFormBody extends StatelessWidget {
     required this.onAddItem,
     required this.onToggleAssignAll,
     required this.onRemoveItem,
+    this.onAddCharge,
     required this.onToggleItemAssignee,
     required this.onSave,
   });
@@ -109,9 +115,12 @@ class ExpenseFormBody extends StatelessWidget {
               foreignCurrencyCode: ctrl.foreignCurrencyCode,
               foreignAmountController: ctrl.foreignAmountController,
               exchangeRateController: ctrl.exchangeRateController,
+              isLoadingRate: ctrl.isFetchingFxRate,
+              isLiveRate: ctrl.isLiveFxRate,
               onToggle: onToggleForeignCurrency,
               onCurrencyChanged: onForeignCurrencyChanged,
               onInputChanged: onForeignInputChanged,
+              onRefreshRate: onRefreshFxRate,
             ),
             const SizedBox(height: 16),
             primaryFields.buildCategoryAndPayer(),
@@ -141,7 +150,7 @@ class ExpenseFormBody extends StatelessWidget {
                 prefixIcon: Icon(Icons.notes_outlined, size: 20),
               ),
             ),
-            if (expenseId == null) ...[
+            if (expenseId == null && !ctrl.isPersonal) ...[
               const SizedBox(height: 12),
               ExpenseRecurringSection(
                 isRecurringDaily: ctrl.isRecurringDaily,
@@ -156,32 +165,46 @@ class ExpenseFormBody extends StatelessWidget {
               const SizedBox(height: 16),
               ExpenseCommentsButton(trip: trip, expense: existingExpense!),
             ],
-            const SizedBox(height: 24),
-            ExpenseSplitMethodHeader(
-              splitMode: ctrl.splitMode,
-              splitError: ctrl.splitError,
-              onModeChanged: onSplitModeChanged,
+            const SizedBox(height: 16),
+            SwitchListTile.adaptive(
+              key: const Key('personal_expense_switch'),
+              contentPadding: EdgeInsets.zero,
+              value: ctrl.isPersonal,
+              title: const Text('Personal expense (don\'t split)'),
+              subtitle: const Text(
+                'Tracked in your trip log, excluded from group settle balances',
+              ),
+              onChanged: onTogglePersonal,
             ),
-            ExpenseSplitInputsSection(
-              splitMode: ctrl.splitMode,
-              trip: trip,
-              travelers: travelers,
-              currencySymbol: sym,
-              equalIncludedTravelers: ctrl.equalIncludedTravelers,
-              exactControllers: ctrl.exactControllers,
-              percentControllers: ctrl.percentControllers,
-              sharesWeights: ctrl.sharesWeights,
-              lineItems: ctrl.lineItems,
-              itemAssignees: ctrl.itemAssignees,
-              amountText: ctrl.amountController.text,
-              onEqualChanged: onEqualChanged,
-              onShareWeightChanged: onShareWeightChanged,
-              onAddItem: onAddItem,
-              onScanReceipt: onScanReceipt,
-              onToggleAssignAll: onToggleAssignAll,
-              onRemoveItem: onRemoveItem,
-              onToggleItemAssignee: onToggleItemAssignee,
-            ),
+            if (!ctrl.isPersonal) ...[
+              const SizedBox(height: 12),
+              ExpenseSplitMethodHeader(
+                splitMode: ctrl.splitMode,
+                splitError: ctrl.splitError,
+                onModeChanged: onSplitModeChanged,
+              ),
+              ExpenseSplitInputsSection(
+                splitMode: ctrl.splitMode,
+                trip: trip,
+                travelers: travelers,
+                currencySymbol: sym,
+                equalIncludedTravelers: ctrl.equalIncludedTravelers,
+                exactControllers: ctrl.exactControllers,
+                percentControllers: ctrl.percentControllers,
+                sharesWeights: ctrl.sharesWeights,
+                lineItems: ctrl.lineItems,
+                itemAssignees: ctrl.itemAssignees,
+                amountText: ctrl.amountController.text,
+                onEqualChanged: onEqualChanged,
+                onShareWeightChanged: onShareWeightChanged,
+                onAddItem: onAddItem,
+                onScanReceipt: onScanReceipt,
+                onToggleAssignAll: onToggleAssignAll,
+                onRemoveItem: onRemoveItem,
+                onAddCharge: onAddCharge,
+                onToggleItemAssignee: onToggleItemAssignee,
+              ),
+            ],
             const SizedBox(height: 24),
             FilledButton(
               onPressed: ctrl.isSaving ? null : onSave,
