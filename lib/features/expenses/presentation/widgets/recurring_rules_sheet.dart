@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../core/widgets/motion.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
@@ -142,10 +143,10 @@ class RecurringRulesSheet extends ConsumerWidget {
                       controller: scrollController,
                       padding: const EdgeInsets.all(16),
                       itemCount: rules.length,
-                      itemBuilder: (context, idx) {
+                      itemBuilder: staggered((context, idx) {
                         final rule = rules[idx];
                         return _RuleCard(trip: trip, rule: rule);
-                      },
+                      }),
                     );
                   },
                 ),
