@@ -30,10 +30,16 @@ abstract final class ExpenseSaveService {
     required String foreignCurrencyCode,
     required String foreignAmountText,
     required String exchangeRateText,
+    bool isPersonal = false,
     required bool isRecurringDaily,
     required String recurringDaysText,
     required bool generateAllRecurringNow,
   }) async {
+    if (trip.isLocked) {
+      throw ArgumentError(
+        'This trip is locked. Unlock it from Settle up to make changes.',
+      );
+    }
     String? origCurr;
     int? origAmt;
     double? exRate;
@@ -81,6 +87,7 @@ abstract final class ExpenseSaveService {
           originalCurrency: origCurr,
           originalAmountPaise: origAmt,
           exchangeRate: exRate,
+          isPersonal: isPersonal,
         );
       }
 
@@ -125,6 +132,7 @@ abstract final class ExpenseSaveService {
         originalAmountPaise: origAmt,
         exchangeRate: exRate,
         clearOriginalCurrency: origCurr == null,
+        isPersonal: isPersonal,
       );
     }
   }
