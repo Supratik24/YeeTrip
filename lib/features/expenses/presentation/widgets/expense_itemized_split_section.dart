@@ -19,6 +19,11 @@ class ExpenseItemizedSplitSection extends StatelessWidget {
   final void Function(String itemId, String travelerId, bool selected)
       onToggleItemAssignee;
 
+  /// Adds a tax/fee line item (GST, service charge, tip) computed from the
+  /// current item subtotal. Fees are shared in proportion to what each
+  /// person ordered.
+  final ValueChanged<ReceiptLineItem>? onAddCharge;
+
   const ExpenseItemizedSplitSection({
     super.key,
     required this.trip,
@@ -31,7 +36,43 @@ class ExpenseItemizedSplitSection extends StatelessWidget {
     required this.onToggleAssignAll,
     required this.onRemoveItem,
     required this.onToggleItemAssignee,
+    this.onAddCharge,
   });
+
+  static const List<(String label, double percent)> quickCharges = [
+    ('GST 5%', 5),
+    ('GST 18%', 18),
+    ('Service 10%', 10),
+    ('Tip 5%', 5),
+  ];
+
+  Widget _buildChargeChips(BuildContext context, List<ReceiptLineItem> items) {
+    final subtotal = items.fold<int>(0, (s, i) => s + i.amountPaise);
+    if (onAddCharge == null || subtotal <= 0) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 8),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          for (final (label, percent) in quickCharges)
+            ActionChip(
+              key: Key('quick_charge_$label'),
+              avatar: const Icon(Icons.add_rounded, size: 16),
+              label: Text(label),
+              onPressed: () => onAddCharge!(
+                ReceiptLineItem(
+                  id: 'fee_${DateTime.now().microsecondsSinceEpoch}',
+                  name: label,
+                  amountPaise: (subtotal * percent / 100).round(),
+                  isTaxOrFee: true,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -91,6 +132,7 @@ class ExpenseItemizedSplitSection extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 10),
+        _buildChargeChips(context, nonTaxItems),
         if (nonTaxItems.isEmpty)
           Card(
             child: Padding(
