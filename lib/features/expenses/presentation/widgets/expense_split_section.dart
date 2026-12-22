@@ -116,6 +116,7 @@ class ExpenseSplitInputsSection extends StatelessWidget {
   final VoidCallback onScanReceipt;
   final ValueChanged<ReceiptLineItem> onToggleAssignAll;
   final ValueChanged<ReceiptLineItem> onRemoveItem;
+  final ValueChanged<ReceiptLineItem>? onAddCharge;
   final void Function(String itemId, String travelerId, bool selected)
       onToggleItemAssignee;
 
@@ -138,6 +139,7 @@ class ExpenseSplitInputsSection extends StatelessWidget {
     required this.onScanReceipt,
     required this.onToggleAssignAll,
     required this.onRemoveItem,
+    this.onAddCharge,
     required this.onToggleItemAssignee,
   });
 
@@ -273,6 +275,7 @@ class ExpenseSplitInputsSection extends StatelessWidget {
           onScanReceipt: onScanReceipt,
           onToggleAssignAll: onToggleAssignAll,
           onRemoveItem: onRemoveItem,
+          onAddCharge: onAddCharge,
           onToggleItemAssignee: onToggleItemAssignee,
         );
     }
