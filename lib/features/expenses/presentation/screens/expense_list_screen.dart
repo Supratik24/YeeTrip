@@ -18,6 +18,8 @@ import '../../../sync/presentation/widgets/cloud_sync_sheet.dart';
 import '../../../trips/domain/trip_model.dart';
 import '../../domain/expense_filter.dart';
 import '../../domain/expense_model.dart';
+import '../../../../core/widgets/motion.dart';
+import '../widgets/quick_add_expense_sheet.dart';
 import '../widgets/expense_comments_sheet.dart';
 import '../widgets/receipt_preview_dialog.dart';
 import '../widgets/recurring_rules_sheet.dart';
@@ -80,6 +82,14 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
   }
 
   Future<void> _deleteExpense(ExpenseWithSplits expense) async {
+    if (widget.trip.isLocked) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Trip is locked — unlock it from Settle up first.'),
+        ),
+      );
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -239,12 +249,35 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
           ],
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        key: const Key('add_expense_fab'),
-        onPressed: () => context.push('/trips/${widget.trip.id}/expenses/new'),
-        icon: const Icon(Icons.add),
-        label: const Text('Add expense'),
-      ),
+      floatingActionButton: widget.trip.isLocked
+          ? null
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                FadeSlideIn(
+                  delay: Motion.medium,
+                  offset: const Offset(0, 0.4),
+                  child: FloatingActionButton.small(
+                    key: const Key('quick_add_fab'),
+                    heroTag: 'quick_add_fab',
+                    tooltip: 'Quick add in one sentence',
+                    onPressed: () =>
+                        QuickAddExpenseSheet.show(context, widget.trip),
+                    child: const Icon(Icons.auto_awesome_rounded),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FloatingActionButton.extended(
+                  key: const Key('add_expense_fab'),
+                  heroTag: 'add_expense_fab',
+                  onPressed: () =>
+                      context.push('/trips/${widget.trip.id}/expenses/new'),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add expense'),
+                ),
+              ],
+            ),
       body: ResponsiveCenter(
         child: Column(
           children: [
@@ -291,6 +324,30 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
                     selected: _criteria.paidByTravelerId != 'All',
                     onSelected: (_) {
                       _showPayerFilterSheet(travelersMap);
+                    },
+                  ),
+                  const SizedBox(width: 8),
+
+                  // Ownership Filter (All / Group / Personal)
+                  FilterChip(
+                    key: const Key('ownership_filter_chip'),
+                    label: Text(
+                      switch (_criteria.ownership) {
+                        'group' => 'Split: Group only',
+                        'personal' => 'Split: Personal',
+                        _ => 'Split: All',
+                      },
+                    ),
+                    selected: _criteria.ownership != 'all',
+                    onSelected: (_) {
+                      final next = switch (_criteria.ownership) {
+                        'all' => 'group',
+                        'group' => 'personal',
+                        _ => 'all',
+                      };
+                      setState(() {
+                        _criteria = _criteria.copyWith(ownership: next);
+                      });
                     },
                   ),
                   const SizedBox(width: 8),
@@ -530,7 +587,7 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
                   itemCount: filtered.length,
                   separatorBuilder: (context, index) =>
                       const SizedBox(height: 10),
-                  itemBuilder: (context, index) {
+                  itemBuilder: staggered((context, index) {
                     final exp = filtered[index];
                     final payerName = travelersMap[exp.paidBy] ?? 'Unknown';
                     final color = _categoryColor(exp.category);
@@ -662,6 +719,30 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
                                                   fontSize: 10,
                                                   fontWeight: FontWeight.bold,
                                                   color: Color(0xFF10B981),
+                                                ),
+                                              ),
+                                            ),
+                                          ] else if (exp.isPersonal) ...[
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 6,
+                                                vertical: 2,
+                                              ),
+                                              margin: const EdgeInsets.only(right: 6),
+                                              decoration: BoxDecoration(
+                                                color: Theme.of(context)
+                                                    .colorScheme
+                                                    .tertiaryContainer,
+                                                borderRadius: BorderRadius.circular(4),
+                                              ),
+                                              child: Text(
+                                                'Personal',
+                                                style: TextStyle(
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: Theme.of(context)
+                                                      .colorScheme
+                                                      .onTertiaryContainer,
                                                 ),
                                               ),
                                             ),
@@ -880,7 +961,7 @@ class _ExpenseListScreenState extends ConsumerState<ExpenseListScreen> {
                         ),
                       ),
                     );
-                  },
+                  }),
                 );
               },
             ),
