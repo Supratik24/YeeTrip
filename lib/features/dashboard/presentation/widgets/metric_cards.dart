@@ -1,54 +1,63 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/money.dart';
+import '../../../../core/theme.dart';
+import '../../../../core/widgets/motion.dart';
 import '../../../trips/domain/trip_model.dart';
 
-/// Top metric cards for total budget, per person, per day, and remaining/over by.
+/// Hero budget card (spent vs. budget with animated counter and progress)
+/// followed by compact stat tiles for budget, remaining, per person, per day.
 class DashboardMetricCards extends StatelessWidget {
   final TripWithDetails trip;
 
-  const DashboardMetricCards({
-    super.key,
-    required this.trip,
-  });
+  const DashboardMetricCards({super.key, required this.trip});
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isOverBudget = trip.remainingBudgetPaise < 0;
+    final budget = trip.totalBudgetPaise > 0 ? trip.totalBudgetPaise : 1;
+    final spentPaise = trip.totalBudgetPaise - trip.remainingBudgetPaise;
+    final progress = spentPaise / budget;
+    final remainingPct = ((trip.remainingBudgetPaise / budget) * 100)
+        .toStringAsFixed(0);
 
     return Column(
       children: [
+        _HeroBudgetCard(
+          trip: trip,
+          spentPaise: spentPaise,
+          progress: progress,
+          isOverBudget: isOverBudget,
+        ),
+        const SizedBox(height: 12),
         Row(
           children: [
             Expanded(
               child: _MetricCard(
                 title: 'Total budget',
-                value: Money.formatAmount(
-                  trip.totalBudgetPaise,
-                  currencyCode: trip.currency,
-                ),
-                subtitle: '${trip.travelers.length} travelers • ${trip.days} days',
-                icon: Icons.account_balance_wallet_outlined,
+                paise: trip.totalBudgetPaise,
+                currency: trip.currency,
+                subtitle:
+                    '${trip.travelers.length} travelers • ${trip.days} days',
+                icon: Icons.account_balance_wallet_rounded,
+                tint: theme.colorScheme.primary,
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: _MetricCard(
                 title: isOverBudget ? 'Over by' : 'Remaining',
-                value: Money.formatAmount(
-                  trip.remainingBudgetPaise.abs(),
-                  currencyCode: trip.currency,
-                ),
+                paise: trip.remainingBudgetPaise.abs(),
+                currency: trip.currency,
                 subtitle: isOverBudget
                     ? 'Exceeded trip budget'
-                    : '${((trip.remainingBudgetPaise / (trip.totalBudgetPaise > 0 ? trip.totalBudgetPaise : 1)) * 100).toStringAsFixed(0)}% available',
+                    : '$remainingPct% available',
                 icon: isOverBudget
-                    ? Icons.trending_up
-                    : Icons.trending_down,
-                valueColor: isOverBudget
+                    ? Icons.local_fire_department_rounded
+                    : Icons.savings_rounded,
+                tint: isOverBudget
                     ? theme.colorScheme.error
-                    : theme.colorScheme.primary,
+                    : const Color(0xFF10B981),
               ),
             ),
           ],
@@ -59,24 +68,22 @@ class DashboardMetricCards extends StatelessWidget {
             Expanded(
               child: _MetricCard(
                 title: 'Per person',
-                value: Money.formatAmount(
-                  trip.budgetPerPersonPaise,
-                  currencyCode: trip.currency,
-                ),
+                paise: trip.budgetPerPersonPaise,
+                currency: trip.currency,
                 subtitle: 'Target budget',
-                icon: Icons.person_outline,
+                icon: Icons.person_rounded,
+                tint: AppTheme.brandCoral,
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: _MetricCard(
                 title: 'Per day (group)',
-                value: Money.formatAmount(
-                  trip.budgetPerDayPaise,
-                  currencyCode: trip.currency,
-                ),
+                paise: trip.budgetPerDayPaise,
+                currency: trip.currency,
                 subtitle: 'Target per day',
-                icon: Icons.calendar_today_outlined,
+                icon: Icons.calendar_month_rounded,
+                tint: theme.colorScheme.tertiary,
               ),
             ),
           ],
@@ -86,19 +93,118 @@ class DashboardMetricCards extends StatelessWidget {
   }
 }
 
+class _HeroBudgetCard extends StatelessWidget {
+  final TripWithDetails trip;
+  final int spentPaise;
+  final double progress;
+  final bool isOverBudget;
+
+  const _HeroBudgetCard({
+    required this.trip,
+    required this.spentPaise,
+    required this.progress,
+    required this.isOverBudget,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    const onHero = Colors.white;
+    return Container(
+      decoration: BoxDecoration(
+        gradient: isOverBudget
+            ? const LinearGradient(
+                colors: [Color(0xFFE5484D), Color(0xFFFF8A4C)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              )
+            : AppTheme.heroGradient,
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+        boxShadow: [
+          BoxShadow(
+            color:
+                (isOverBudget ? const Color(0xFFE5484D) : AppTheme.brandViolet)
+                    .withValues(alpha: 0.28),
+            blurRadius: 24,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                'Spent so far',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: onHero.withValues(alpha: 0.85),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: onHero.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '${(progress * 100).clamp(0, 999).toStringAsFixed(0)}% used',
+                  style: const TextStyle(
+                    color: onHero,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: AnimatedMoney(
+              paise: spentPaise,
+              currencyCode: trip.currency,
+              style: theme.textTheme.displaySmall?.copyWith(
+                color: onHero,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          AnimatedProgressBar(
+            value: progress,
+            height: 10,
+            color: onHero,
+            backgroundColor: onHero.withValues(alpha: 0.22),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _MetricCard extends StatelessWidget {
   final String title;
-  final String value;
+  final int paise;
+  final String currency;
   final String subtitle;
   final IconData icon;
-  final Color? valueColor;
+  final Color tint;
 
   const _MetricCard({
     required this.title,
-    required this.value,
+    required this.paise,
+    required this.currency,
     required this.subtitle,
     required this.icon,
-    this.valueColor,
+    required this.tint,
   });
 
   @override
@@ -107,43 +213,49 @@ class _MetricCard extends StatelessWidget {
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        padding: const EdgeInsets.all(14),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
+                Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    color: tint.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(icon, size: 16, color: tint),
+                ),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
+                    style: theme.textTheme.labelMedium?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
-                const SizedBox(width: 4),
-                Icon(icon, size: 16, color: theme.colorScheme.onSurfaceVariant),
               ],
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 10),
             FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
-              child: Text(
-                value,
-                maxLines: 1,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: valueColor,
+              child: AnimatedMoney(
+                paise: paise,
+                currencyCode: currency,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: tint == theme.colorScheme.error ? tint : null,
                 ),
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 2),
             FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
