@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +9,7 @@ import '../../../../core/constants/currencies.dart';
 import '../../../../core/ml/ml_providers.dart';
 import '../../../../core/money.dart';
 import '../../../../core/receipt_parser.dart';
+import '../../../../core/services/fx_rate_service.dart';
 import '../../../../data/providers.dart';
 import '../../../trips/domain/trip_model.dart';
 import '../../domain/expense_model.dart';
@@ -25,6 +28,9 @@ class AddEditExpenseScreen extends ConsumerStatefulWidget {
   final String? initialCategory;
   final String? initialAmountDecimal;
   final String? initialNotes;
+  final String? initialPayerId;
+  final Set<String>? initialParticipantIds;
+  final bool initialIsPersonal;
 
   const AddEditExpenseScreen({
     super.key,
@@ -34,6 +40,9 @@ class AddEditExpenseScreen extends ConsumerStatefulWidget {
     this.initialCategory,
     this.initialAmountDecimal,
     this.initialNotes,
+    this.initialPayerId,
+    this.initialParticipantIds,
+    this.initialIsPersonal = false,
   });
 
   @override
@@ -54,6 +63,9 @@ class _AddEditExpenseScreenState extends ConsumerState<AddEditExpenseScreen> {
         initialCategory: widget.initialCategory,
         initialAmountDecimal: widget.initialAmountDecimal,
         initialNotes: widget.initialNotes,
+        initialPayerId: widget.initialPayerId,
+        initialParticipantIds: widget.initialParticipantIds,
+        initialIsPersonal: widget.initialIsPersonal,
       );
     }
   }
@@ -146,7 +158,8 @@ class _AddEditExpenseScreenState extends ConsumerState<AddEditExpenseScreen> {
         foreignCurrencyCode: _ctrl.foreignCurrencyCode,
         foreignAmountText: _ctrl.foreignAmountController.text,
         exchangeRateText: _ctrl.exchangeRateController.text,
-        isRecurringDaily: _ctrl.isRecurringDaily,
+        isPersonal: _ctrl.isPersonal,
+        isRecurringDaily: _ctrl.isRecurringDaily && !_ctrl.isPersonal,
         recurringDaysText: _ctrl.recurringDaysController.text,
         generateAllRecurringNow: _ctrl.generateAllRecurringNow,
       );
@@ -162,6 +175,15 @@ class _AddEditExpenseScreenState extends ConsumerState<AddEditExpenseScreen> {
 
   Future<void> _delete() async {
     if (widget.expenseId == null) return;
+    final trip = ref.read(tripDetailsProvider(widget.tripId)).value;
+    if (trip != null && trip.isLocked) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Trip is locked — unlock it from Settle up first.'),
+        ),
+      );
+      return;
+    }
     final deleted = await ExpenseSaveService.confirmAndDeleteExpense(
       context,
       ref,
@@ -204,6 +226,25 @@ class _AddEditExpenseScreenState extends ConsumerState<AddEditExpenseScreen> {
         );
       },
     );
+  }
+
+  Future<void> _fetchLiveFxRate(
+    TripWithDetails trip, {
+    bool forceRefresh = false,
+  }) async {
+    setState(() => _ctrl.isFetchingFxRate = true);
+    final quote = await ref.read(fxRateServiceProvider).getRate(
+          fromCurrency: _ctrl.foreignCurrencyCode,
+          toCurrency: trip.currency,
+          forceRefresh: forceRefresh,
+        );
+    if (!mounted) return;
+    setState(() {
+      _ctrl.isFetchingFxRate = false;
+      _ctrl.isLiveFxRate = quote.isLive;
+      _ctrl.exchangeRateController.text = quote.rate.toString();
+      _ctrl.recalculateForeignConversion();
+    });
   }
 
   Future<void> _showAddLineItemDialog(
@@ -310,14 +351,25 @@ class _AddEditExpenseScreenState extends ConsumerState<AddEditExpenseScreen> {
                   _ctrl.recalculateForeignConversion();
                 }
               });
+              if (selected) {
+                unawaited(_fetchLiveFxRate(trip));
+              }
             },
-            onForeignCurrencyChanged: (val) => setState(() {
-              _ctrl.foreignCurrencyCode = val;
-              _ctrl.exchangeRateController.text =
-                  TripCurrency.suggestedRate(val, trip.currency).toString();
-              _ctrl.recalculateForeignConversion();
-            }),
+            onForeignCurrencyChanged: (val) {
+              setState(() {
+                _ctrl.foreignCurrencyCode = val;
+                _ctrl.exchangeRateController.text =
+                    TripCurrency.suggestedRate(val, trip.currency).toString();
+                _ctrl.recalculateForeignConversion();
+              });
+              unawaited(_fetchLiveFxRate(trip));
+            },
             onForeignInputChanged: _ctrl.recalculateForeignConversion,
+            onRefreshFxRate: () => _fetchLiveFxRate(trip, forceRefresh: true),
+            onTogglePersonal: (v) => setState(() {
+              _ctrl.isPersonal = v;
+              _ctrl.splitError = null;
+            }),
             onRemoveReceipt: () => setState(() {
               _ctrl.receiptImagePath = null;
               _ctrl.clearReceiptImage = true;
@@ -355,6 +407,12 @@ class _AddEditExpenseScreenState extends ConsumerState<AddEditExpenseScreen> {
             onRemoveItem: (item) => setState(() {
               _ctrl.lineItems.removeWhere((i) => i.id == item.id);
               _ctrl.itemAssignees.remove(item.id);
+            }),
+            onAddCharge: (fee) => setState(() {
+              _ctrl.lineItems.add(fee);
+              final sum =
+                  _ctrl.lineItems.fold<int>(0, (s, i) => s + i.amountPaise);
+              _ctrl.amountController.text = Money.paiseToDecimalString(sum);
             }),
             onToggleItemAssignee: (itemId, travelerId, selected) => setState(() {
               final next = Set<String>.from(
