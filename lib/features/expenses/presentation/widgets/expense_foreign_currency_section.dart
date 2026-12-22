@@ -9,9 +9,12 @@ class ExpenseForeignCurrencySection extends StatelessWidget {
   final String foreignCurrencyCode;
   final TextEditingController foreignAmountController;
   final TextEditingController exchangeRateController;
+  final bool isLoadingRate;
+  final bool isLiveRate;
   final ValueChanged<bool> onToggle;
   final ValueChanged<String> onCurrencyChanged;
   final VoidCallback onInputChanged;
+  final VoidCallback? onRefreshRate;
 
   const ExpenseForeignCurrencySection({
     super.key,
@@ -20,9 +23,12 @@ class ExpenseForeignCurrencySection extends StatelessWidget {
     required this.foreignCurrencyCode,
     required this.foreignAmountController,
     required this.exchangeRateController,
+    this.isLoadingRate = false,
+    this.isLiveRate = false,
     required this.onToggle,
     required this.onCurrencyChanged,
     required this.onInputChanged,
+    this.onRefreshRate,
   });
 
   @override
@@ -115,6 +121,44 @@ class ExpenseForeignCurrencySection extends StatelessWidget {
                         onChanged: (_) => onInputChanged(),
                       ),
                     ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Icon(
+                      isLiveRate ? Icons.cloud_done_outlined : Icons.offline_bolt_outlined,
+                      size: 14,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        isLiveRate
+                            ? 'Live FX rate (cached offline)'
+                            : 'Offline reference rate',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    if (onRefreshRate != null)
+                      TextButton.icon(
+                        key: const Key('refresh_fx_rate_btn'),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: isLoadingRate ? null : onRefreshRate,
+                        icon: isLoadingRate
+                            ? const SizedBox(
+                                width: 12,
+                                height: 12,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.refresh, size: 14),
+                        label: Text(isLoadingRate ? 'Updating...' : 'Live rate'),
+                      ),
                   ],
                 ),
               ],
