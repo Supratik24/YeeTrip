@@ -23,10 +23,12 @@ import '../widgets/places_populated_view.dart';
 /// Interactive street-map & timeline planner for trip destinations ("Places & Route").
 class TripPlacesScreen extends ConsumerStatefulWidget {
   final String tripId;
+  final bool embedded;
 
   const TripPlacesScreen({
     super.key,
     required this.tripId,
+    this.embedded = false,
   });
 
   @override
@@ -241,16 +243,23 @@ class _TripPlacesScreenState extends ConsumerState<TripPlacesScreen> {
     final geoapifyKey = ref.watch(geoapifyApiKeyProvider);
 
     return tripAsync.when(
-      loading: () => const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
+      loading: () => Scaffold(
+        appBar: widget.embedded ? null : AppBar(title: const Text('Places')),
+        body: const Center(child: CircularProgressIndicator()),
       ),
       error: (err, _) => Scaffold(
-        appBar: AppBar(title: const Text('Places & Route')),
+        appBar: widget.embedded
+            ? null
+            : AppBar(title: const Text('Places & Route')),
         body: Center(child: Text('Error: $err')),
       ),
       data: (trip) {
         if (trip == null) {
-          return const Scaffold(body: Center(child: Text('Trip not found')));
+          return Scaffold(
+            appBar:
+                widget.embedded ? null : AppBar(title: const Text('Places')),
+            body: const Center(child: Text('Trip not found')),
+          );
         }
         final allPlaces = placesAsync.value ?? const <TripPlaceModel>[];
         final availableDays = allPlaces.map((p) => p.dayNumber).toSet().toList()
@@ -274,14 +283,17 @@ class _TripPlacesScreenState extends ConsumerState<TripPlacesScreen> {
             : null;
 
         return Scaffold(
-          appBar: PlacesScreenAppBar(
-            tripName: trip.name,
-            mapStyle: mapStyle,
-            importingItinerary: _importingItinerary,
-            onOpenKeyDialog: _openKeyDialog,
-            onSelectStyle: (chosen) => setState(() => _styleOverride = chosen),
-            onImportItinerary: () => _importFromItinerary(trip, allPlaces),
-          ),
+          appBar: widget.embedded
+              ? null
+              : PlacesScreenAppBar(
+                  tripName: trip.name,
+                  mapStyle: mapStyle,
+                  importingItinerary: _importingItinerary,
+                  onOpenKeyDialog: _openKeyDialog,
+                  onSelectStyle: (chosen) =>
+                      setState(() => _styleOverride = chosen),
+                  onImportItinerary: () => _importFromItinerary(trip, allPlaces),
+                ),
           floatingActionButton: FloatingActionButton.extended(
             key: const Key('add_place_pin_fab'),
             onPressed: () => _openPlaceDialogAndSave(trip, allPlaces),
