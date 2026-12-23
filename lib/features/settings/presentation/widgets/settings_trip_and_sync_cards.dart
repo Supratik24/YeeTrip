@@ -5,6 +5,7 @@ import '../../../../core/money.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../sync/presentation/widgets/cloud_sync_sheet.dart';
 import '../../../trips/domain/trip_model.dart';
+import '../../../trips/presentation/widgets/emergency_contacts_sheet.dart';
 
 class SettingsTripSummaryCard extends StatelessWidget {
   final TripWithDetails trip;
@@ -85,6 +86,16 @@ class SettingsTripSummaryCard extends StatelessWidget {
                 onPressed: () => context.push('/trips/${trip.id}/edit'),
                 icon: const Icon(Icons.edit_outlined, size: 18),
                 label: Text(l10n?.editTripAndTravelers ?? 'Edit trip & travelers'),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                key: const Key('settings_emergency_contacts_btn'),
+                onPressed: () => EmergencyContactsSheet.show(context, trip: trip),
+                icon: const Icon(Icons.contact_phone_outlined, size: 18),
+                label: const Text('Group Contacts & Emergency Card'),
               ),
             ),
           ],
