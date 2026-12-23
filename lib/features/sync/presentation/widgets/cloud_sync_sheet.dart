@@ -321,7 +321,7 @@ class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Connected to Firebase Realtime Database so 6-character invite codes (like GOA-782) sync live on any 4G/5G mobile network.',
+                'Connected to Firebase Realtime Database so private invite codes (like GOA-7K2M-9XQ4-HT3P) sync live on any 4G/5G mobile network.',
                 style: TextStyle(fontSize: 12.5),
               ),
               const SizedBox(height: 12),
