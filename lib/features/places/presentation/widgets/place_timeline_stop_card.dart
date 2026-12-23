@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/widgets/motion.dart';
 import '../../domain/trip_place_model.dart';
 import '../../services/place_lookup_service.dart';
 import '../../services/places_ui_helpers.dart';
@@ -49,7 +50,7 @@ class PlacesTimelineList extends StatelessWidget {
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 88),
       itemCount: visiblePlaces.length,
-      itemBuilder: (context, idx) {
+      itemBuilder: staggered((context, idx) {
         final place = visiblePlaces[idx];
         final prevPlace = idx > 0 ? visiblePlaces[idx - 1] : null;
         final hopKm = prevPlace?.distanceKmTo(place);
@@ -81,7 +82,7 @@ class PlacesTimelineList extends StatelessWidget {
           onCopyCoords: () => onCopyCoords(place),
           onDeletePlace: () => onDeletePlace(place),
         );
-      },
+      }),
     );
   }
 }
