@@ -52,6 +52,10 @@ abstract final class SettingsBackupService {
           await ref.read(tripPlaceRepositoryProvider).getPlaces(trip.id);
       final recurringExpenses =
           await ref.read(recurringExpenseRepositoryProvider).getRules(trip.id);
+      final checklistItems =
+          await ref.read(checklistRepositoryProvider).getItems(trip.id);
+      final bookings =
+          await ref.read(bookingRepositoryProvider).getBookings(trip.id);
       final commentRepo = ref.read(expenseCommentRepositoryProvider);
       final comments = <ExpenseCommentModel>[];
       for (final exp in expenses) {
@@ -65,6 +69,8 @@ abstract final class SettingsBackupService {
         places: places,
         comments: comments,
         recurringExpenses: recurringExpenses,
+        checklistItems: checklistItems,
+        bookings: bookings,
       );
     } catch (e) {
       if (context.mounted) {
