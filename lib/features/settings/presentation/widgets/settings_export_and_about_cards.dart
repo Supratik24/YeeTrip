@@ -15,6 +15,7 @@ class SettingsDataExportCard extends StatelessWidget {
   final VoidCallback onExportCsv;
   final VoidCallback onBackupJson;
   final VoidCallback onRestoreJson;
+  final VoidCallback? onExportPdf;
 
   const SettingsDataExportCard({
     super.key,
@@ -25,6 +26,7 @@ class SettingsDataExportCard extends StatelessWidget {
     required this.onExportCsv,
     required this.onBackupJson,
     required this.onRestoreJson,
+    this.onExportPdf,
   });
 
   @override
@@ -83,6 +85,18 @@ class SettingsDataExportCard extends StatelessWidget {
                 ),
               ),
             ),
+            if (onExportPdf != null) ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.tonalIcon(
+                  key: const Key('export_pdf_report_btn'),
+                  onPressed: isExporting ? null : onExportPdf,
+                  icon: const Icon(Icons.picture_as_pdf_outlined),
+                  label: const Text('Share PDF trip report'),
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             SizedBox(
               width: double.infinity,
