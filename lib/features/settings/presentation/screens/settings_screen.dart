@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../core/widgets/motion.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/labs_provider.dart';
@@ -6,6 +7,7 @@ import '../../../../core/widgets/responsive_center.dart';
 import '../../../../data/providers.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../trips/domain/trip_model.dart';
+import '../../services/pdf_report_service.dart';
 import '../../services/settings_backup_service.dart';
 import '../widgets/settings_account_card.dart';
 import '../widgets/settings_device_cards.dart';
@@ -57,6 +59,29 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  Future<void> _handleExportPdf() async {
+    final expenses =
+        ref.read(tripExpensesProvider(widget.trip.id)).value ?? [];
+    setState(() => _isExporting = true);
+    try {
+      await PdfReportService.exportAndShare(
+        trip: widget.trip,
+        expenses: expenses,
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to create PDF: $e'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isExporting = false);
+    }
+  }
+
   Future<void> _handleBackupJson() async {
     final expenses =
         ref.read(tripExpensesProvider(widget.trip.id)).value ?? [];
@@ -87,7 +112,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       body: ResponsiveCenter(
         child: ListView(
           padding: const EdgeInsets.all(16),
-          children: [
+          children: staggerChildren([
             const SettingsAccountCard(),
             const SizedBox(height: 16),
             SettingsTripSummaryCard(
@@ -109,6 +134,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               isExporting: _isExporting,
               isBackingUp: _isBackingUp,
               onExportCsv: _handleExport,
+              onExportPdf: _handleExportPdf,
               onBackupJson: _handleBackupJson,
               onRestoreJson: () =>
                   SettingsBackupService.showRestoreJsonDialog(context, ref),
@@ -125,7 +151,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               const SizedBox(height: 16),
               const SettingsPaymentAutoLogCard(),
             ],
-          ],
+          ]),
         ),
       ),
     );
