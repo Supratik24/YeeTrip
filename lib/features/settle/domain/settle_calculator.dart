@@ -78,7 +78,7 @@ class SettleCalculator {
     final shareMap = <String, int>{for (final t in travelers) t.id: 0};
 
     for (final expense in expenses) {
-      if (!expense.confirmed) continue;
+      if (!expense.confirmed || expense.isPersonal) continue;
 
       paidMap[expense.paidBy] =
           (paidMap[expense.paidBy] ?? 0) + expense.amountPaise;
