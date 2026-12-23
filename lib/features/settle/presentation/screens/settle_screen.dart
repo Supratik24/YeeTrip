@@ -1,28 +1,86 @@
 import 'dart:async';
 
+import '../../../../core/widgets/motion.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/constants/categories.dart';
 import '../../../../core/money.dart';
-import '../../../../core/notifications/notification_providers.dart';
 import '../../../../core/widgets/responsive_center.dart';
 import '../../../../core/widgets/traveler_avatar.dart';
 import '../../../../data/providers.dart';
-import '../../../expenses/domain/expense_model.dart';
 import '../../../trips/domain/trip_model.dart';
 import '../../domain/settle_calculator.dart';
+import '../../services/settle_reminder_service.dart';
 import '../../services/upi_payment_launcher.dart';
+import '../widgets/trip_lock_card.dart';
+import '../widgets/settlement_dialogs.dart';
+import '../widgets/settlement_history_section.dart';
+
+class _PendingUpiPrompt {
+  final SettlementPayment payment;
+  final String fromName;
+  final String toName;
+
+  const _PendingUpiPrompt({
+    required this.payment,
+    required this.fromName,
+    required this.toName,
+  });
+}
 
 /// Screen displaying individual balances and greedy settlement instructions.
-class SettleScreen extends ConsumerWidget {
+class SettleScreen extends ConsumerStatefulWidget {
   final TripWithDetails trip;
 
-  const SettleScreen({
-    super.key,
-    required this.trip,
-  });
+  const SettleScreen({super.key, required this.trip});
+
+  @override
+  ConsumerState<SettleScreen> createState() => _SettleScreenState();
+}
+
+class _SettleScreenState extends ConsumerState<SettleScreen>
+    with WidgetsBindingObserver {
+  _PendingUpiPrompt? _pendingUpiPrompt;
+
+  TripWithDetails get trip =>
+      ref.watch(tripDetailsProvider(widget.trip.id)).value ?? widget.trip;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        _pendingUpiPrompt != null &&
+        mounted) {
+      final pending = _pendingUpiPrompt!;
+      _pendingUpiPrompt = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(
+          SettlementDialogs.showPostUpiPrompt(
+            context,
+            ref,
+            trip: trip,
+            payment: pending.payment,
+            fromName: pending.fromName,
+            toName: pending.toName,
+          ),
+        );
+      });
+    }
+  }
 
   Future<void> _confirmMarkSettled(
     BuildContext context,
@@ -30,56 +88,15 @@ class SettleScreen extends ConsumerWidget {
     SettlementPayment payment,
     String fromName,
     String toName,
-  ) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Mark as settled?'),
-        content: Text(
-          'Confirm that $fromName has paid ${Money.formatAmount(payment.amountPaise, currencyCode: trip.currency)} to $toName?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Confirm'),
-          ),
-        ],
-      ),
+  ) {
+    return SettlementDialogs.showRecordSettlementDialog(
+      context,
+      ref,
+      trip: trip,
+      payment: payment,
+      fromName: fromName,
+      toName: toName,
     );
-
-    if (confirmed == true) {
-      final expenseRepo = ref.read(expenseRepositoryProvider);
-      await expenseRepo.addExpense(
-        tripId: trip.id,
-        description: 'Settlement: $fromName → $toName',
-        amountPaise: payment.amountPaise,
-        category: TripCategory.buffer.key,
-        paidBy: payment.fromTravelerId,
-        source: 'settlement',
-        createdAt: DateTime.now(),
-        splits: [
-          ExpenseSplitModel(
-            expenseId: '',
-            travelerId: payment.toTravelerId,
-            sharePaise: payment.amountPaise,
-          ),
-        ],
-      );
-
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Recorded settlement: $fromName paid ${Money.formatAmount(payment.amountPaise, currencyCode: trip.currency)} to $toName',
-            ),
-          ),
-        );
-      }
-    }
   }
 
   Future<void> _handleUpiPayment({
@@ -146,27 +163,30 @@ class SettleScreen extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 10),
-                ...UpiApp.values.map((app) => Card(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      child: ListTile(
-                        key: Key('upi_app_${app.name}'),
-                        leading: CircleAvatar(
-                          backgroundColor:
-                              app.accentColor.withValues(alpha: 0.14),
-                          child: Icon(app.icon, color: app.accentColor),
+                ...UpiApp.values.map(
+                  (app) => Card(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    child: ListTile(
+                      key: Key('upi_app_${app.name}'),
+                      leading: CircleAvatar(
+                        backgroundColor: app.accentColor.withValues(
+                          alpha: 0.14,
                         ),
-                        title: Text(
-                          app.label,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        subtitle: Text(
-                          app.subtitle,
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.of(ctx).pop(app),
+                        child: Icon(app.icon, color: app.accentColor),
                       ),
-                    )),
+                      title: Text(
+                        app.label,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        app.subtitle,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(ctx).pop(app),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -184,7 +204,16 @@ class SettleScreen extends ConsumerWidget {
       app: selectedApp,
     );
 
-    if (!launched && context.mounted) {
+    if (launched) {
+      _pendingUpiPrompt = _PendingUpiPrompt(
+        payment: payment,
+        fromName: fromName,
+        toName: toName,
+      );
+      return;
+    }
+
+    if (context.mounted) {
       unawaited(
         showDialog<void>(
           context: context,
@@ -287,7 +316,9 @@ class SettleScreen extends ConsumerWidget {
 
     if (confirmed == true && controller.text.trim().isNotEmpty) {
       final vpa = controller.text.trim();
-      await ref.read(tripRepositoryProvider).updateTraveler(
+      await ref
+          .read(tripRepositoryProvider)
+          .updateTraveler(
             travelerId: toTraveler.id,
             name: toTraveler.name,
             upiVpa: vpa,
@@ -306,16 +337,37 @@ class SettleScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final expensesAsync = ref.watch(tripExpensesProvider(trip.id));
     final theme = Theme.of(context);
-    final travelersMap = {
-      for (final t in trip.travelers) t.id: t.name,
-    };
+    final travelersMap = {for (final t in trip.travelers) t.id: t.name};
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Settle up'),
+        actions: [
+          IconButton(
+            key: const Key('share_settle_summary'),
+            tooltip: 'Share settle-up summary',
+            icon: const Icon(Icons.ios_share_rounded),
+            onPressed: () {
+              final expenses =
+                  ref.read(tripExpensesProvider(trip.id)).value ?? const [];
+              final settlements = SettleCalculator.calculateSettlements(
+                balances: SettleCalculator.calculateBalances(
+                  travelers: trip.travelers,
+                  expenses: expenses,
+                ),
+              );
+              unawaited(
+                SettleReminderService.shareGroupSummary(
+                  trip: trip,
+                  settlements: settlements,
+                ),
+              );
+            },
+          ),
+        ],
       ),
       body: expensesAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -329,366 +381,101 @@ class SettleScreen extends ConsumerWidget {
           final settlements = SettleCalculator.calculateSettlements(
             balances: balances,
           );
+          final settlementHistory =
+              expenses.where((e) => e.source == 'settlement').toList()
+                ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
           return ResponsiveCenter(
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-              children: [
-              // Section 1: Individual Balances
-              Text(
-                'Individual balances',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
+              children: staggerChildren([
+                // Section 1: Individual Balances
+                Text(
+                  'Individual balances',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
+                const SizedBox(height: 8),
 
-              ...balances.map((person) {
-                final net = person.netBalancePaise;
-                final isCreditor = net > 0;
-                final isDebtor = net < 0;
+                ...balances.map((person) {
+                  final net = person.netBalancePaise;
+                  final isCreditor = net > 0;
+                  final isDebtor = net < 0;
 
-                final netColor = isCreditor
-                    ? const Color(0xFF10B981) // Green
-                    : (isDebtor ? theme.colorScheme.error : Colors.grey.shade600);
+                  final netColor = isCreditor
+                      ? const Color(0xFF10B981) // Green
+                      : (isDebtor
+                            ? theme.colorScheme.error
+                            : Colors.grey.shade600);
 
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Row(
-                      children: [
-                        TravelerAvatar(
-                          name: person.travelerName,
-                          radius: 20,
-                          fontSize: 13,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
+                  return Card(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        children: [
+                          TravelerAvatar(
+                            name: person.travelerName,
+                            radius: 20,
+                            fontSize: 13,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  person.travelerName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Paid ${Money.formatAmount(person.paidPaise, currencyCode: trip.currency)} • Share ${Money.formatAmount(person.sharePaise, currencyCode: trip.currency)}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.grey.shade600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Column(
                             mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                            crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
                               Text(
-                                person.travelerName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
+                                isCreditor
+                                    ? '+${Money.formatAmount(net, currencyCode: trip.currency)}'
+                                    : (isDebtor
+                                          ? '-${Money.formatAmount(net.abs(), currencyCode: trip.currency)}'
+                                          : Money.formatAmount(
+                                              0,
+                                              currencyCode: trip.currency,
+                                            )),
+                                style: TextStyle(
                                   fontWeight: FontWeight.bold,
                                   fontSize: 15,
+                                  color: netColor,
                                 ),
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                'Paid ${Money.formatAmount(person.paidPaise, currencyCode: trip.currency)} • Share ${Money.formatAmount(person.sharePaise, currencyCode: trip.currency)}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                                isCreditor
+                                    ? 'gets back'
+                                    : (isDebtor ? 'owes' : 'settled'),
                                 style: TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.grey.shade600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text(
-                              isCreditor
-                                  ? '+${Money.formatAmount(net, currencyCode: trip.currency)}'
-                                  : (isDebtor
-                                      ? '-${Money.formatAmount(net.abs(), currencyCode: trip.currency)}'
-                                      : Money.formatAmount(0, currencyCode: trip.currency)),
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 15,
-                                color: netColor,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              isCreditor
-                                  ? 'gets back'
-                                  : (isDebtor ? 'owes' : 'settled'),
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
-                                color: netColor,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              }),
-
-              const SizedBox(height: 24),
-
-              // Section 2: Greedy Settlement Plan
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Settlement plan',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  if (settlements.isNotEmpty)
-                    Text(
-                      '${settlements.length} ${settlements.length == 1 ? "payment" : "payments"}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Colors.grey.shade600,
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 8),
-
-              if (settlements.isEmpty)
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 32,
-                    ),
-                    child: Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.check_circle_outline,
-                            size: 48,
-                            color: Color(0xFF10B981),
-                          ),
-                          const SizedBox(height: 12),
-                          const Text(
-                            'All settled up!',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            expenses.isEmpty
-                                ? 'Add expenses to see settlements.'
-                                : 'No outstanding balances between group members.',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Colors.grey.shade600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                )
-              else
-                ...settlements.map((payment) {
-                  final fromName =
-                      travelersMap[payment.fromTravelerId] ?? 'Someone';
-                  final toName =
-                      travelersMap[payment.toTravelerId] ?? 'Someone';
-                  final toTraveler = trip.travelers.firstWhere(
-                    (t) => t.id == payment.toTravelerId,
-                    orElse: () => Traveler(
-                      id: payment.toTravelerId,
-                      tripId: trip.id,
-                      name: toName,
-                    ),
-                  );
-                  final hasVpa = toTraveler.upiVpa != null &&
-                      toTraveler.upiVpa!.trim().isNotEmpty;
-
-                  return Card(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  TravelerAvatar(
-                                    name: fromName,
-                                    radius: 14,
-                                    fontSize: 9,
-                                  ),
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 4,
-                                    ),
-                                    child: Icon(
-                                      Icons.arrow_forward_rounded,
-                                      size: 14,
-                                      color: theme.colorScheme.primary,
-                                    ),
-                                  ),
-                                  TravelerAvatar(
-                                    name: toName,
-                                    radius: 14,
-                                    fontSize: 9,
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Text.rich(
-                                  TextSpan(
-                                    style: theme.textTheme.bodyMedium,
-                                    children: [
-                                      TextSpan(
-                                        text: fromName,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                      const TextSpan(text: ' pays '),
-                                      TextSpan(
-                                        text: toName,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 6,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: theme.colorScheme.primaryContainer,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  Money.formatAmount(
-                                    payment.amountPaise,
-                                    currencyCode: trip.currency,
-                                  ),
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    color: theme.colorScheme.onPrimaryContainer,
-                                    fontSize: 14,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            children: [
-                              IconButton(
-                                key: Key(
-                                  'remind_${payment.fromTravelerId}_${payment.toTravelerId}',
-                                ),
-                                icon: Icon(
-                                  Icons.notifications_active_outlined,
-                                  color: Colors.amber.shade700,
-                                  size: 20,
-                                ),
-                                tooltip: 'Send settlement reminder',
-                                onPressed: () async {
-                                  final amountStr = Money.formatAmount(
-                                    payment.amountPaise,
-                                    currencyCode: trip.currency,
-                                  );
-                                  await ref
-                                      .read(tripNotificationServiceProvider)
-                                      .sendInstantAlert(
-                                        title:
-                                            'Settlement Reminder • ${trip.name}',
-                                        body:
-                                            '$fromName owes $toName $amountStr',
-                                        payload: '/trips/${trip.id}',
-                                      );
-                                  if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          'Reminder sent: $fromName owes $toName $amountStr',
-                                        ),
-                                        behavior: SnackBarBehavior.floating,
-                                      ),
-                                    );
-                                  }
-                                },
-                              ),
-                              IconButton(
-                                key: Key(
-                                  'pay_upi_${payment.fromTravelerId}_${payment.toTravelerId}',
-                                ),
-                                icon: Icon(
-                                  Icons.payment,
-                                  color: theme.colorScheme.primary,
-                                ),
-                                tooltip: trip.currency != 'INR'
-                                    ? 'UPI supports INR payments only'
-                                    : (hasVpa
-                                        ? 'Pay ${toTraveler.upiVpa} via UPI'
-                                        : 'Add UPI ID to pay'),
-                                onPressed: () {
-                                  if (trip.currency != 'INR') {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          'UPI deep-links support INR only (trip is in ${trip.currency}). Use Mark settled after transferring.',
-                                        ),
-                                        behavior: SnackBarBehavior.floating,
-                                      ),
-                                    );
-                                    return;
-                                  }
-                                  if (hasVpa) {
-                                    _handleUpiPayment(
-                                      context: context,
-                                      payment: payment,
-                                      fromName: fromName,
-                                      toName: toName,
-                                      toVpa: toTraveler.upiVpa!.trim(),
-                                    );
-                                  } else {
-                                    _promptAddUpiAndPay(
-                                      context: context,
-                                      ref: ref,
-                                      toTraveler: toTraveler,
-                                      payment: payment,
-                                      fromName: fromName,
-                                    );
-                                  }
-                                },
-                              ),
-                              IconButton(
-                                key: Key(
-                                  'mark_settled_${payment.fromTravelerId}_${payment.toTravelerId}',
-                                ),
-                                icon: const Icon(Icons.check_circle_outline),
-                                color: const Color(0xFF10B981),
-                                tooltip: 'Mark settled',
-                                onPressed: () => _confirmMarkSettled(
-                                  context,
-                                  ref,
-                                  payment,
-                                  fromName,
-                                  toName,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                  color: netColor,
                                 ),
                               ),
                             ],
@@ -698,7 +485,289 @@ class SettleScreen extends ConsumerWidget {
                     ),
                   );
                 }),
-              ],
+
+                const SizedBox(height: 24),
+
+                // Section 2: Greedy Settlement Plan
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Settlement plan',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    if (settlements.isNotEmpty)
+                      Text(
+                        '${settlements.length} ${settlements.length == 1 ? "payment" : "payments"}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey.shade600,
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+
+                if (settlements.isEmpty)
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 32,
+                      ),
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.check_circle_outline,
+                              size: 48,
+                              color: Color(0xFF10B981),
+                            ),
+                            const SizedBox(height: 12),
+                            const Text(
+                              'All settled up!',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              expenses.isEmpty
+                                  ? 'Add expenses to see settlements.'
+                                  : 'No outstanding balances between group members.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey.shade600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  ...settlements.map((payment) {
+                    final fromName =
+                        travelersMap[payment.fromTravelerId] ?? 'Someone';
+                    final toName =
+                        travelersMap[payment.toTravelerId] ?? 'Someone';
+                    final toTraveler = trip.travelers.firstWhere(
+                      (t) => t.id == payment.toTravelerId,
+                      orElse: () => Traveler(
+                        id: payment.toTravelerId,
+                        tripId: trip.id,
+                        name: toName,
+                      ),
+                    );
+                    final hasVpa =
+                        toTraveler.upiVpa != null &&
+                        toTraveler.upiVpa!.trim().isNotEmpty;
+
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    TravelerAvatar(
+                                      name: fromName,
+                                      radius: 14,
+                                      fontSize: 9,
+                                    ),
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                      ),
+                                      child: Icon(
+                                        Icons.arrow_forward_rounded,
+                                        size: 14,
+                                        color: theme.colorScheme.primary,
+                                      ),
+                                    ),
+                                    TravelerAvatar(
+                                      name: toName,
+                                      radius: 14,
+                                      fontSize: 9,
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text.rich(
+                                    TextSpan(
+                                      style: theme.textTheme.bodyMedium,
+                                      children: [
+                                        TextSpan(
+                                          text: fromName,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                        const TextSpan(text: ' pays '),
+                                        TextSpan(
+                                          text: toName,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: theme.colorScheme.primaryContainer,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    Money.formatAmount(
+                                      payment.amountPaise,
+                                      currencyCode: trip.currency,
+                                    ),
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      color:
+                                          theme.colorScheme.onPrimaryContainer,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                IconButton(
+                                  key: Key(
+                                    'remind_${payment.fromTravelerId}_${payment.toTravelerId}',
+                                  ),
+                                  icon: Icon(
+                                    Icons.notifications_active_outlined,
+                                    color: Colors.amber.shade700,
+                                    size: 20,
+                                  ),
+                                  tooltip: 'Remind on WhatsApp',
+                                  onPressed: () async {
+                                    final opened =
+                                        await SettleReminderService.send(
+                                          trip: trip,
+                                          payment: payment,
+                                        );
+                                    if (!opened && context.mounted) {
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            'Could not open WhatsApp or share for $fromName',
+                                          ),
+                                          behavior: SnackBarBehavior.floating,
+                                        ),
+                                      );
+                                    }
+                                  },
+                                ),
+                                IconButton(
+                                  key: Key(
+                                    'pay_upi_${payment.fromTravelerId}_${payment.toTravelerId}',
+                                  ),
+                                  icon: Icon(
+                                    Icons.payment,
+                                    color: theme.colorScheme.primary,
+                                  ),
+                                  tooltip: trip.currency != 'INR'
+                                      ? 'UPI supports INR payments only'
+                                      : (hasVpa
+                                            ? 'Pay ${toTraveler.upiVpa} via UPI'
+                                            : 'Add UPI ID to pay'),
+                                  onPressed: () {
+                                    if (trip.currency != 'INR') {
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            'UPI deep-links support INR only (trip is in ${trip.currency}). Use Mark settled after transferring.',
+                                          ),
+                                          behavior: SnackBarBehavior.floating,
+                                        ),
+                                      );
+                                      return;
+                                    }
+                                    if (hasVpa) {
+                                      _handleUpiPayment(
+                                        context: context,
+                                        payment: payment,
+                                        fromName: fromName,
+                                        toName: toName,
+                                        toVpa: toTraveler.upiVpa!.trim(),
+                                      );
+                                    } else {
+                                      _promptAddUpiAndPay(
+                                        context: context,
+                                        ref: ref,
+                                        toTraveler: toTraveler,
+                                        payment: payment,
+                                        fromName: fromName,
+                                      );
+                                    }
+                                  },
+                                ),
+                                IconButton(
+                                  key: Key(
+                                    'mark_settled_${payment.fromTravelerId}_${payment.toTravelerId}',
+                                  ),
+                                  icon: const Icon(Icons.check_circle_outline),
+                                  color: const Color(0xFF10B981),
+                                  tooltip: 'Mark settled',
+                                  onPressed: () => _confirmMarkSettled(
+                                    context,
+                                    ref,
+                                    payment,
+                                    fromName,
+                                    toName,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+                const SizedBox(height: 8),
+                TripLockCard(
+                  trip: trip,
+                  allSettled: settlements.isEmpty,
+                  hasExpenses: expenses.isNotEmpty,
+                ),
+                SettlementHistorySection(
+                  trip: trip,
+                  settlements: settlementHistory,
+                  travelersMap: travelersMap,
+                ),
+              ]),
             ),
           );
         },
