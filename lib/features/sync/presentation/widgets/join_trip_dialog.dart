@@ -18,7 +18,7 @@ import '../../../trips/services/trip_backup_service.dart';
 import 'qr_scanner_dialog.dart';
 
 /// Modal dialog allowing users to join a collaborative YeeTrip via:
-/// - A 6-character invite code (e.g. `GOA-782`)
+/// - An invite code (e.g. `GOA-7K2M-9XQ4-HT3P`, legacy `GOA-782`)
 /// - A compressed offline `yeetrip://join?code=...&p=...` QR scan or link
 /// - A WhatsApp/clipboard `YEETRIP1:...` invite token or `.yeetrip`/`.json` file
 class JoinTripDialog extends ConsumerStatefulWidget {
@@ -402,7 +402,7 @@ class _JoinTripDialogState extends ConsumerState<JoinTripDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Enter a 6-character code, paste a Wi-Fi link / invite token, or scan your friend\'s QR code.',
+              'Enter the invite code, paste a Wi-Fi link / invite token, or scan your friend\'s QR code.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -416,7 +416,7 @@ class _JoinTripDialogState extends ConsumerState<JoinTripDialog> {
               onChanged: _onCodeFieldChanged,
               decoration: InputDecoration(
                 labelText: 'Invite Code / Wi-Fi Link *',
-                hintText: 'GOA-782 or http://192.168...',
+                hintText: 'GOA-7K2M-9XQ4-HT3P or http://192.168...',
                 errorText: _errorMessage,
                 errorMaxLines: 4,
                 prefixIcon: const Icon(Icons.key),
