@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../core/widgets/motion.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -14,10 +15,12 @@ import '../../domain/itinerary_model.dart';
 /// Day-by-Day Itinerary Planner screen for a trip.
 class ItineraryScreen extends ConsumerStatefulWidget {
   final String tripId;
+  final bool embedded;
 
   const ItineraryScreen({
     super.key,
     required this.tripId,
+    this.embedded = false,
   });
 
   @override
@@ -152,22 +155,29 @@ class _ItineraryScreenState extends ConsumerState<ItineraryScreen> {
     final theme = Theme.of(context);
 
     return tripAsync.when(
-      loading: () => const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
+      loading: () => Scaffold(
+        appBar: widget.embedded ? null : AppBar(title: const Text('Itinerary')),
+        body: const Center(child: CircularProgressIndicator()),
       ),
       error: (err, _) => Scaffold(
-        appBar: AppBar(title: const Text('Itinerary')),
+        appBar: widget.embedded ? null : AppBar(title: const Text('Itinerary')),
         body: Center(child: Text('Error loading trip: $err')),
       ),
       data: (trip) {
         if (trip == null) {
-          return const Scaffold(body: Center(child: Text('Trip not found')));
+          return Scaffold(
+            appBar:
+                widget.embedded ? null : AppBar(title: const Text('Itinerary')),
+            body: const Center(child: Text('Trip not found')),
+          );
         }
 
         return Scaffold(
-          appBar: AppBar(
-            title: Text('${trip.name} • Itinerary'),
-          ),
+          appBar: widget.embedded
+              ? null
+              : AppBar(
+                  title: Text('${trip.name} • Itinerary'),
+                ),
           floatingActionButton: FloatingActionButton.extended(
             key: const Key('add_itinerary_item_fab'),
             onPressed: () => _openAddEditSheet(trip),
@@ -337,7 +347,7 @@ class _ItineraryScreenState extends ConsumerState<ItineraryScreen> {
                               padding:
                                   const EdgeInsets.fromLTRB(16, 12, 16, 92),
                               itemCount: dayKeys.length,
-                              itemBuilder: (context, idx) {
+                              itemBuilder: staggered((context, idx) {
                                 final day = dayKeys[idx];
                                 final dayItems = grouped[day]!;
                                 return Column(
@@ -622,7 +632,7 @@ class _ItineraryScreenState extends ConsumerState<ItineraryScreen> {
                                     const SizedBox(height: 8),
                                   ],
                                 );
-                              },
+                              }),
                             ),
                     ),
                   ],
