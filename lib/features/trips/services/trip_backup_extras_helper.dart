@@ -5,9 +5,12 @@ import 'package:uuid/uuid.dart';
 
 import '../../../data/local/app_database.dart' hide Traveler;
 import '../../../data/repositories/expense_repository.dart';
+import '../../bookings/domain/trip_booking_model.dart';
+import '../../checklists/domain/checklist_item_model.dart';
 import '../../expenses/domain/expense_comment_model.dart';
 import '../../expenses/domain/recurring_expense_model.dart';
 import '../../places/domain/trip_place_model.dart';
+import 'trip_backup_plan_extras_helper.dart';
 
 /// Serializes and restores optional trip sections (`places`, `photos`,
 /// `comments`, and `recurringExpenses`) for [TripBackupService].
@@ -16,8 +19,14 @@ abstract final class TripBackupExtrasHelper {
     List<TripPlaceModel> places = const [],
     List<ExpenseCommentModel> comments = const [],
     List<RecurringExpenseModel> recurringExpenses = const [],
+    List<ChecklistItemModel> checklistItems = const [],
+    List<TripBookingModel> bookings = const [],
   }) {
     return {
+      ...TripBackupPlanExtrasHelper.encodePlanExtras(
+        checklistItems: checklistItems,
+        bookings: bookings,
+      ),
       if (places.isNotEmpty)
         'places': places
             .map((p) => {
@@ -97,6 +106,14 @@ abstract final class TripBackupExtrasHelper {
       decoded['recurringExpenses'],
       oldToNewTravelerId,
       fallbackNow,
+    );
+    await TripBackupPlanExtrasHelper.restorePlanExtras(
+      db: db,
+      uuid: uuid,
+      newTripId: newTripId,
+      decoded: decoded,
+      oldToNewTravelerId: oldToNewTravelerId,
+      fallbackNow: fallbackNow,
     );
   }
 
