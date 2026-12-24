@@ -7,6 +7,8 @@ import 'package:uuid/uuid.dart';
 import '../../../core/constants/categories.dart';
 import '../../../data/local/app_database.dart' hide Traveler;
 import '../../../data/repositories/expense_repository.dart';
+import '../../bookings/domain/trip_booking_model.dart';
+import '../../checklists/domain/checklist_item_model.dart';
 import '../../expenses/domain/expense_comment_model.dart';
 import '../../expenses/domain/expense_model.dart';
 import '../../expenses/domain/recurring_expense_model.dart';
@@ -32,6 +34,8 @@ class TripBackupService {
     List<TripPlaceModel> places = const [],
     List<ExpenseCommentModel> comments = const [],
     List<RecurringExpenseModel> recurringExpenses = const [],
+    List<ChecklistItemModel> checklistItems = const [],
+    List<TripBookingModel> bookings = const [],
   }) {
     final Map<String, dynamic> backupMap = {
       'version': 1,
@@ -51,6 +55,8 @@ class TripBackupService {
           'startDate': trip.startDate!.toUtc().toIso8601String(),
         if (trip.endDate != null)
           'endDate': trip.endDate!.toUtc().toIso8601String(),
+        if (trip.emergencyNotes != null && trip.emergencyNotes!.isNotEmpty)
+          'emergencyNotes': trip.emergencyNotes,
         'categoryAllocations': trip.categoryAllocations,
         'travelers': trip.travelers
             .map((t) => {
@@ -79,6 +85,7 @@ class TripBackupService {
                 if (e.originalAmountPaise != null)
                   'originalAmountPaise': e.originalAmountPaise,
                 if (e.exchangeRate != null) 'exchangeRate': e.exchangeRate,
+                if (e.isPersonal) 'isPersonal': true,
                 'createdAt': e.createdAt.toUtc().toIso8601String(),
                 'splits': e.splits
                     .map((s) => {
@@ -119,6 +126,8 @@ class TripBackupService {
         places: places,
         comments: comments,
         recurringExpenses: recurringExpenses,
+        checklistItems: checklistItems,
+        bookings: bookings,
       ),
     };
 
@@ -135,6 +144,8 @@ class TripBackupService {
     List<TripPlaceModel> places = const [],
     List<ExpenseCommentModel> comments = const [],
     List<RecurringExpenseModel> recurringExpenses = const [],
+    List<ChecklistItemModel> checklistItems = const [],
+    List<TripBookingModel> bookings = const [],
   }) async {
     final jsonContent = exportTripToJson(
       trip: trip,
@@ -144,6 +155,8 @@ class TripBackupService {
       places: places,
       comments: comments,
       recurringExpenses: recurringExpenses,
+      checklistItems: checklistItems,
+      bookings: bookings,
     );
     final sanitizedName = trip.name.replaceAll(RegExp(r'[^\w\s]+'), '_').trim();
     final fileName = 'yeetrip_${sanitizedName}_backup.json';
@@ -374,6 +387,7 @@ class TripBackupService {
               origCurr != null && origCurr.isNotEmpty ? origCurr : null,
           'originalAmountPaise': origAmt,
           'exchangeRate': exRate,
+          'isPersonal': (raw['isPersonal'] as bool?) ?? false,
           'createdAt': createdAt,
           'splits': splits,
         });
@@ -415,6 +429,7 @@ class TripBackupService {
     final currency = (tripData['currency'] as String?)?.trim().toUpperCase();
     final destination = (tripData['destination'] as String?)?.trim();
     final status = (tripData['status'] as String?)?.trim();
+    final emergencyNotes = (tripData['emergencyNotes'] as String?)?.trim();
     final startDateStr = tripData['startDate'] as String?;
     final endDateStr = tripData['endDate'] as String?;
     final startDate = startDateStr != null ? DateTime.tryParse(startDateStr)?.toLocal() : null;
@@ -435,9 +450,18 @@ class TripBackupService {
               destination: Value(
                 destination != null && destination.isNotEmpty ? destination : null,
               ),
-              status: Value(status == 'completed' ? 'completed' : 'active'),
+              status: Value(
+                const {'completed', 'locked'}.contains(status)
+                    ? status!
+                    : 'active',
+              ),
               startDate: Value(startDate),
               endDate: Value(endDate),
+              emergencyNotes: Value(
+                emergencyNotes != null && emergencyNotes.isNotEmpty
+                    ? emergencyNotes
+                    : null,
+              ),
             ),
           );
 
@@ -484,6 +508,7 @@ class TripBackupService {
                 originalCurrency: Value(exp['originalCurrency'] as String?),
                 originalAmountPaise: Value(exp['originalAmountPaise'] as int?),
                 exchangeRate: Value(exp['exchangeRate'] as double?),
+                isPersonal: Value(exp['isPersonal'] as bool? ?? false),
                 createdAt: exp['createdAt'] as DateTime,
               ),
             );
