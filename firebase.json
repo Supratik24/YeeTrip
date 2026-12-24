@@ -1,0 +1,24 @@
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "yeetrip-sync",
+          "appId": "1:401112272935:android:41ac2d3991dac8cfdcfe02",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "yeetrip-sync",
+          "configurations": {
+            "android": "1:401112272935:android:41ac2d3991dac8cfdcfe02"
+          }
+        }
+      }
+    }
+  },
+  "database": {
+    "rules": "database.rules.json"
+  }
+}
