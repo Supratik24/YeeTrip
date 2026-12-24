@@ -284,7 +284,11 @@ class TripCoverAndDatesPicker extends StatelessWidget {
                   label: Text('Completed'),
                 ),
               ],
-              selected: {status == 'completed' ? 'completed' : 'active'},
+              selected: {
+                status == 'completed' || status == 'locked'
+                    ? 'completed'
+                    : 'active',
+              },
               onSelectionChanged: (set) => onStatusChanged!(set.first),
             ),
           ),
