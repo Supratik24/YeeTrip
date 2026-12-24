@@ -66,17 +66,21 @@ class TripWithDetails {
   // Modern 2026 trip enhancements
   final String? destination;
   final String? coverPhotoPath;
-  final String status; // 'active', 'completed', 'archived'
+  final String status; // 'active', 'completed', 'locked', 'archived'
   final DateTime? startDate;
   final DateTime? endDate;
+  final String? emergencyNotes;
 
-  // Itinerary, gallery, places & recurring progress summary for Dashboard & Notifications
+  // Itinerary, gallery, places, recurring, checklists & bookings progress summary
   final int itineraryTotalCount;
   final int itineraryCompletedCount;
   final String? nextItineraryTitle;
   final int photoCount;
   final int placeCount;
   final int recurringCount;
+  final int checklistTotalCount;
+  final int checklistDoneCount;
+  final int bookingCount;
 
   const TripWithDetails({
     required this.id,
@@ -93,12 +97,16 @@ class TripWithDetails {
     this.status = 'active',
     this.startDate,
     this.endDate,
+    this.emergencyNotes,
     this.itineraryTotalCount = 0,
     this.itineraryCompletedCount = 0,
     this.nextItineraryTitle,
     this.photoCount = 0,
     this.placeCount = 0,
     this.recurringCount = 0,
+    this.checklistTotalCount = 0,
+    this.checklistDoneCount = 0,
+    this.bookingCount = 0,
   });
 
   int get remainingBudgetPaise => totalBudgetPaise - totalSpentPaise;
@@ -108,7 +116,11 @@ class TripWithDetails {
 
   int get budgetPerDayPaise => days <= 0 ? 0 : totalBudgetPaise ~/ days;
 
-  bool get isCompleted => status == 'completed';
+  bool get isCompleted => status == 'completed' || status == 'locked';
+
+  /// Locked trips are finished and settled: expenses become read-only so
+  /// nobody edits history by accident. Unlock from the Settle screen.
+  bool get isLocked => status == 'locked';
 
   TripWithDetails copyWith({
     String? id,
@@ -125,12 +137,16 @@ class TripWithDetails {
     String? status,
     DateTime? startDate,
     DateTime? endDate,
+    String? emergencyNotes,
     int? itineraryTotalCount,
     int? itineraryCompletedCount,
     String? nextItineraryTitle,
     int? photoCount,
     int? placeCount,
     int? recurringCount,
+    int? checklistTotalCount,
+    int? checklistDoneCount,
+    int? bookingCount,
   }) {
     return TripWithDetails(
       id: id ?? this.id,
@@ -147,6 +163,7 @@ class TripWithDetails {
       status: status ?? this.status,
       startDate: startDate ?? this.startDate,
       endDate: endDate ?? this.endDate,
+      emergencyNotes: emergencyNotes ?? this.emergencyNotes,
       itineraryTotalCount: itineraryTotalCount ?? this.itineraryTotalCount,
       itineraryCompletedCount:
           itineraryCompletedCount ?? this.itineraryCompletedCount,
@@ -154,6 +171,9 @@ class TripWithDetails {
       photoCount: photoCount ?? this.photoCount,
       placeCount: placeCount ?? this.placeCount,
       recurringCount: recurringCount ?? this.recurringCount,
+      checklistTotalCount: checklistTotalCount ?? this.checklistTotalCount,
+      checklistDoneCount: checklistDoneCount ?? this.checklistDoneCount,
+      bookingCount: bookingCount ?? this.bookingCount,
     );
   }
 }
