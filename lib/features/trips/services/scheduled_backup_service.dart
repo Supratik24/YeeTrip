@@ -8,6 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/app_logger.dart';
 import '../../../data/providers.dart';
+import '../../../data/repositories/booking_repository.dart';
+import '../../../data/repositories/checklist_repository.dart';
 import '../../../data/repositories/expense_comment_repository.dart';
 import '../../../data/repositories/expense_repository.dart';
 import '../../../data/repositories/itinerary_repository.dart';
@@ -15,6 +17,8 @@ import '../../../data/repositories/recurring_expense_repository.dart';
 import '../../../data/repositories/trip_photo_repository.dart';
 import '../../../data/repositories/trip_place_repository.dart';
 import '../../../data/repositories/trip_repository.dart';
+import '../../bookings/domain/trip_booking_model.dart';
+import '../../checklists/domain/checklist_item_model.dart';
 import '../../expenses/domain/expense_comment_model.dart';
 import '../../expenses/domain/recurring_expense_model.dart';
 import '../../gallery/domain/trip_photo_model.dart';
@@ -208,6 +212,8 @@ class ScheduledBackupService {
     TripPlaceRepository? placeRepo,
     ExpenseCommentRepository? commentRepo,
     RecurringExpenseRepository? recurringRepo,
+    ChecklistRepository? checklistRepo,
+    BookingRepository? bookingRepo,
     required ScheduledBackupPreferences currentPrefs,
     DateTime? now,
   }) async {
@@ -222,6 +228,12 @@ class ScheduledBackupService {
     final recurring = recurringRepo != null
         ? await recurringRepo.getRules(trip.id)
         : const <RecurringExpenseModel>[];
+    final checklistItems = checklistRepo != null
+        ? await checklistRepo.getItems(trip.id)
+        : const <ChecklistItemModel>[];
+    final bookings = bookingRepo != null
+        ? await bookingRepo.getBookings(trip.id)
+        : const <TripBookingModel>[];
     final comments = <ExpenseCommentModel>[];
     if (commentRepo != null) {
       for (final exp in expenses) {
@@ -237,6 +249,8 @@ class ScheduledBackupService {
       places: places,
       comments: comments,
       recurringExpenses: recurring,
+      checklistItems: checklistItems,
+      bookings: bookings,
     );
 
     final refNow = now ?? DateTime.now();
@@ -271,6 +285,8 @@ class ScheduledBackupService {
     TripPlaceRepository? placeRepo,
     ExpenseCommentRepository? commentRepo,
     RecurringExpenseRepository? recurringRepo,
+    ChecklistRepository? checklistRepo,
+    BookingRepository? bookingRepo,
     required ScheduledBackupPreferences currentPrefs,
     DateTime? now,
   }) async {
@@ -287,6 +303,8 @@ class ScheduledBackupService {
         placeRepo: placeRepo,
         commentRepo: commentRepo,
         recurringRepo: recurringRepo,
+        checklistRepo: checklistRepo,
+        bookingRepo: bookingRepo,
         currentPrefs: nextPrefs,
         now: now,
       );
@@ -337,6 +355,8 @@ class ScheduledBackupNotifier extends Notifier<ScheduledBackupPreferences> {
               placeRepo: ref.read(tripPlaceRepositoryProvider),
               commentRepo: ref.read(expenseCommentRepositoryProvider),
               recurringRepo: ref.read(recurringExpenseRepositoryProvider),
+              checklistRepo: ref.read(checklistRepositoryProvider),
+              bookingRepo: ref.read(bookingRepositoryProvider),
               currentPrefs: state,
             );
     if (ref.mounted) {
