@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/services/home_widget_service.dart';
+import '../../../../core/widgets/motion.dart';
 import '../../../../core/sync/sync_models.dart';
 import '../../../../core/sync/sync_providers.dart';
 import '../../../../data/providers.dart';
@@ -31,8 +32,13 @@ class TripDetailScaffold extends ConsumerStatefulWidget {
 }
 
 class _TripDetailScaffoldState extends ConsumerState<TripDetailScaffold>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   int _currentIndex = 0;
+  late final AnimationController _tabAnim = AnimationController(
+    vsync: this,
+    duration: Motion.medium,
+    value: 1,
+  );
   Timer? _liveSyncTimer;
   String? _activeTransportSignature;
   bool _hostWifiRestored = false;
@@ -47,6 +53,7 @@ class _TripDetailScaffoldState extends ConsumerState<TripDetailScaffold>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _liveSyncTimer?.cancel();
+    _tabAnim.dispose();
     super.dispose();
   }
 
@@ -145,7 +152,7 @@ class _TripDetailScaffoldState extends ConsumerState<TripDetailScaffold>
 
     return tripAsync.when(
       loading: () => const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
+        body: SafeArea(child: SkeletonList(count: 4, itemHeight: 110)),
       ),
       error: (err, _) => Scaffold(
         appBar: AppBar(title: const Text('Trip')),
@@ -180,15 +187,91 @@ class _TripDetailScaffoldState extends ConsumerState<TripDetailScaffold>
         ];
 
         final l10n = AppLocalizations.of(context);
+        final cs = Theme.of(context).colorScheme;
+        final packingBadge = trip.checklistTotalCount > 0
+            ? ' (${trip.checklistDoneCount}/${trip.checklistTotalCount})'
+            : '';
+        final bookingBadge =
+            trip.bookingCount > 0 ? ' (${trip.bookingCount})' : '';
 
         return Scaffold(
-          body: IndexedStack(
-            index: _currentIndex,
-            children: pages,
+          body: Column(
+            children: [
+              Expanded(
+                child: FadeTransition(
+                  opacity: CurvedAnimation(
+                    parent: _tabAnim,
+                    curve: Motion.emphasized,
+                  ),
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, 0.015),
+                      end: Offset.zero,
+                    ).animate(
+                      CurvedAnimation(parent: _tabAnim, curve: Motion.emphasized),
+                    ),
+                    child: IndexedStack(
+                      index: _currentIndex,
+                      children: pages,
+                    ),
+                  ),
+                ),
+              ),
+              Material(
+                color: cs.surfaceContainerLow,
+                child: Container(
+                  key: const Key('trip_plan_quick_bar'),
+                  height: 40,
+                  decoration: BoxDecoration(
+                    border: Border(
+                      top: BorderSide(
+                        color: cs.outlineVariant.withValues(alpha: 0.5),
+                      ),
+                    ),
+                  ),
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    children: [
+                      _planShortcutChip(
+                        context,
+                        icon: Icons.event_note_outlined,
+                        label: 'Plan Hub',
+                        onTap: () => context.push('/trips/${trip.id}/plan?tab=0'),
+                      ),
+                      const SizedBox(width: 6),
+                      _planShortcutChip(
+                        context,
+                        icon: Icons.confirmation_number_outlined,
+                        label: 'Bookings$bookingBadge',
+                        onTap: () => context.push('/trips/${trip.id}/plan?tab=1'),
+                      ),
+                      const SizedBox(width: 6),
+                      _planShortcutChip(
+                        context,
+                        icon: Icons.checklist_rounded,
+                        label: 'Packing$packingBadge',
+                        onTap: () => context.push('/trips/${trip.id}/plan?tab=2'),
+                      ),
+                      const SizedBox(width: 6),
+                      _planShortcutChip(
+                        context,
+                        icon: Icons.map_outlined,
+                        label: 'Map',
+                        onTap: () => context.push('/trips/${trip.id}/plan?tab=3'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
           bottomNavigationBar: NavigationBar(
             selectedIndex: _currentIndex,
             onDestinationSelected: (idx) {
+              if (idx != _currentIndex && !Motion.reduced(context)) {
+                _tabAnim.forward(from: 0);
+              }
               setState(() => _currentIndex = idx);
               final engine = ref.read(syncEngineProvider);
               if (engine.hasLiveTransport(widget.tripId)) {
@@ -225,6 +308,42 @@ class _TripDetailScaffoldState extends ConsumerState<TripDetailScaffold>
           ),
         );
       },
+    );
+  }
+
+  Widget _planShortcutChip(
+    BuildContext context, {
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    final cs = Theme.of(context).colorScheme;
+    return Center(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerHighest.withValues(alpha: 0.7),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 15, color: cs.primary),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: cs.onSurface,
+                    ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
