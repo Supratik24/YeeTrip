@@ -3,12 +3,16 @@ import 'dart:convert';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yeetrip/data/local/app_database.dart' hide Traveler;
+import 'package:yeetrip/data/repositories/booking_repository.dart';
+import 'package:yeetrip/data/repositories/checklist_repository.dart';
 import 'package:yeetrip/data/repositories/expense_comment_repository.dart';
 import 'package:yeetrip/data/repositories/itinerary_repository.dart';
 import 'package:yeetrip/data/repositories/recurring_expense_repository.dart';
 import 'package:yeetrip/data/repositories/trip_photo_repository.dart';
 import 'package:yeetrip/data/repositories/trip_place_repository.dart';
 import 'package:yeetrip/data/repositories/trip_repository.dart';
+import 'package:yeetrip/features/bookings/domain/trip_booking_model.dart';
+import 'package:yeetrip/features/checklists/domain/checklist_item_model.dart';
 import 'package:yeetrip/features/expenses/domain/expense_comment_model.dart';
 import 'package:yeetrip/features/expenses/domain/expense_model.dart';
 import 'package:yeetrip/features/expenses/domain/recurring_expense_model.dart';
@@ -238,11 +242,18 @@ void main() {
       );
     });
 
-    test('exports and restores photos, places, comments, and recurring rules cleanly',
+    test('exports and restores photos, places, comments, recurring rules, checklists, bookings, and emergency notes cleanly',
         () async {
       final jsonStr = TripBackupService.exportTripToJson(
-        trip: testTrip,
-        expenses: testExpenses,
+        trip: testTrip.copyWith(emergencyNotes: 'Stay reception +91 98290 11111'),
+        expenses: [
+          ...testExpenses,
+          testExpenses.first.copyWith(
+            id: 'e-personal',
+            description: 'Solo Museum Book',
+            isPersonal: true,
+          ),
+        ],
         itinerary: [
           ItineraryItemModel(
             id: 'it-1',
@@ -308,6 +319,31 @@ void main() {
             createdAt: DateTime.utc(2026, 10, 15, 9, 0),
           ),
         ],
+        checklistItems: [
+          ChecklistItemModel(
+            id: 'cl-1',
+            tripId: 'original-trip-id',
+            title: 'Power bank',
+            section: 'packing',
+            category: 'Tech',
+            assignedTravelerId: 't-1',
+            isShared: true,
+            isDone: true,
+            createdAt: DateTime.utc(2026, 10, 14),
+          ),
+        ],
+        bookings: [
+          TripBookingModel(
+            id: 'bk-1',
+            tripId: 'original-trip-id',
+            title: 'AI-455 DEL -> JAI',
+            bookingType: 'flight',
+            confirmationCode: 'XJ92K1',
+            amountPaise: 540000,
+            dayNumber: 1,
+            createdAt: DateTime.utc(2026, 10, 14),
+          ),
+        ],
       );
 
       final restoredId = await backupService.restoreTripFromJson(jsonStr);
@@ -319,23 +355,37 @@ void main() {
           await DriftTripPlaceRepository(db).getPlaces(restoredId);
       final restoredRules =
           await DriftRecurringExpenseRepository(db).getRules(restoredId);
+      final restoredChecklist =
+          await DriftChecklistRepository(db).getItems(restoredId);
+      final restoredBookings =
+          await DriftBookingRepository(db).getBookings(restoredId);
 
       expect(restoredItinerary.single.title, equals('Amer Fort Tour'));
       expect(restoredPhotos.single.caption, equals('Sunset facade'));
       expect(restoredPlaces.single.name, equals('Hawa Mahal'));
       expect(restoredRules.single.description, equals('Bike Hire'));
+      expect(restoredChecklist.single.title, equals('Power bank'));
+      expect(restoredChecklist.single.isDone, isTrue);
+      expect(restoredBookings.single.confirmationCode, equals('XJ92K1'));
 
       final loaded = await tripRepo.getTripById(restoredId);
-      final restoredExpense = (await (db.select(db.expenses)
+      expect(loaded!.emergencyNotes, contains('98290 11111'));
+      final restoredExpenses = await (db.select(db.expenses)
             ..where((e) => e.tripId.equals(restoredId)))
-          .get())
-          .first;
+          .get();
+      expect(restoredExpenses.any((e) => e.isPersonal), isTrue);
+      final restoredExpense =
+          restoredExpenses.firstWhere((e) => e.description == 'Heritage Haveli Hotel');
       final restoredComments = await DriftExpenseCommentRepository(db)
           .getCommentsForExpense(restoredExpense.id);
       expect(restoredComments.single.body, equals('Split looks fair'));
       expect(
-        loaded!.travelers.map((t) => t.id),
+        loaded.travelers.map((t) => t.id),
         contains(restoredComments.single.authorTravelerId),
+      );
+      expect(
+        loaded.travelers.map((t) => t.id),
+        contains(restoredChecklist.single.assignedTravelerId),
       );
     });
   });
