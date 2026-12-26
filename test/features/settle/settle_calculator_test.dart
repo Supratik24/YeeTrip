@@ -222,6 +222,65 @@ void main() async {
         );
       }
     });
+
+    test('personal expenses are excluded from group settle balances and partial settlements reduce debt', () {
+      const travelers = [
+        Traveler(id: 't_a', tripId: 'trip_1', name: 'Aarav'),
+        Traveler(id: 't_b', tripId: 'trip_1', name: 'Diya'),
+      ];
+      final expenses = [
+        ExpenseWithSplits(
+          id: 'e_group',
+          tripId: 'trip_1',
+          description: 'Cab',
+          amountPaise: 200000,
+          category: 'Transport',
+          paidBy: 't_a',
+          createdAt: DateTime.utc(2026, 12, 1),
+          splits: const [
+            ExpenseSplitModel(expenseId: 'e_group', travelerId: 't_a', sharePaise: 100000),
+            ExpenseSplitModel(expenseId: 'e_group', travelerId: 't_b', sharePaise: 100000),
+          ],
+        ),
+        ExpenseWithSplits(
+          id: 'e_personal',
+          tripId: 'trip_1',
+          description: 'Solo Headphones',
+          amountPaise: 150000,
+          category: 'Shopping',
+          paidBy: 't_b',
+          isPersonal: true,
+          createdAt: DateTime.utc(2026, 12, 2),
+          splits: const [
+            ExpenseSplitModel(expenseId: 'e_personal', travelerId: 't_a', sharePaise: 75000),
+            ExpenseSplitModel(expenseId: 'e_personal', travelerId: 't_b', sharePaise: 75000),
+          ],
+        ),
+        ExpenseWithSplits(
+          id: 'e_partial_settle',
+          tripId: 'trip_1',
+          description: 'Settlement: Diya -> Aarav',
+          amountPaise: 40000,
+          category: 'Buffer',
+          paidBy: 't_b',
+          source: 'settlement',
+          createdAt: DateTime.utc(2026, 12, 3),
+          splits: const [
+            ExpenseSplitModel(expenseId: 'e_partial_settle', travelerId: 't_a', sharePaise: 40000),
+          ],
+        ),
+      ];
+
+      final balances = SettleCalculator.calculateBalances(
+        travelers: travelers,
+        expenses: expenses,
+      );
+      final settlements = SettleCalculator.calculateSettlements(balances: balances);
+      expect(settlements.length, 1);
+      expect(settlements.single.fromTravelerId, 't_b');
+      expect(settlements.single.toTravelerId, 't_a');
+      expect(settlements.single.amountPaise, 60000);
+    });
   });
 
   final ok = await runSuite('Settle Calculator Tests');
