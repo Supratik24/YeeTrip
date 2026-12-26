@@ -1,6 +1,8 @@
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yeetrip/data/local/app_database.dart' hide Traveler;
+import 'package:yeetrip/data/repositories/booking_repository.dart';
+import 'package:yeetrip/data/repositories/checklist_repository.dart';
 import 'package:yeetrip/data/repositories/expense_comment_repository.dart';
 import 'package:yeetrip/data/repositories/expense_repository.dart';
 import 'package:yeetrip/data/repositories/itinerary_repository.dart';
@@ -11,7 +13,7 @@ import 'package:yeetrip/data/repositories/trip_repository.dart';
 import 'package:yeetrip/features/expenses/domain/expense_model.dart';
 
 void main() {
-  test('AppDatabase upgrades cleanly from schema v1 to v6 preserving existing rows',
+  test('AppDatabase upgrades cleanly from schema v1 to v7 preserving existing rows',
       () async {
     final db = AppDatabase.forTesting(
       NativeDatabase.memory(
@@ -91,6 +93,8 @@ void main() {
     final photoRepo = DriftTripPhotoRepository(db);
     final recurringRepo = DriftRecurringExpenseRepository(db);
     final placeRepo = DriftTripPlaceRepository(db);
+    final checklistRepo = DriftChecklistRepository(db);
+    final bookingRepo = DriftBookingRepository(db);
 
     final legacyTrip = await tripRepo.getTripById('old-trip');
     expect(legacyTrip, isNotNull);
@@ -170,6 +174,55 @@ void main() {
     await placeRepo.deletePlace(placeId);
     expect((await photoRepo.getPhotos('old-trip')), isEmpty);
     expect((await placeRepo.getPlaces('old-trip')), isEmpty);
+
+    // Ensure v7 schema columns & tables (emergencyNotes, isPersonal, checklists, bookings) work
+    await tripRepo.updateTripDetails(
+      tripId: 'old-trip',
+      name: 'Legacy Goa',
+      totalBudgetPaise: 4000000,
+      days: 4,
+      emergencyNotes: 'Stay front desk: +91 832 227 6000',
+    );
+    await expenseRepo.addExpense(
+      tripId: 'old-trip',
+      description: 'Solo Souvenir',
+      amountPaise: 45000,
+      category: 'Shopping',
+      paidBy: 'old-trav',
+      createdAt: DateTime(2026, 12, 3),
+      splits: const [
+        ExpenseSplitModel(
+          expenseId: '',
+          travelerId: 'old-trav',
+          sharePaise: 45000,
+        ),
+      ],
+      isPersonal: true,
+    );
+    final checkId = await checklistRepo.addItem(
+      tripId: 'old-trip',
+      title: 'Aadhaar ID',
+      section: 'pre_trip',
+      category: 'Docs',
+      assignedTravelerId: 'old-trav',
+    );
+    await checklistRepo.toggleDone(checkId, true);
+    await bookingRepo.addBooking(
+      tripId: 'old-trip',
+      title: '6E-214 BLR -> GOI',
+      bookingType: 'flight',
+      confirmationCode: 'PNR99X',
+      dayNumber: 1,
+    );
+
+    final v7Trip = await tripRepo.getTripById('old-trip');
+    expect(v7Trip!.emergencyNotes, contains('227 6000'));
+    expect(v7Trip.checklistTotalCount, equals(1));
+    expect(v7Trip.checklistDoneCount, equals(1));
+    expect(v7Trip.bookingCount, equals(1));
+
+    final allExps = await expenseRepo.getExpenses('old-trip');
+    expect(allExps.any((e) => e.isPersonal), isTrue);
 
     await db.close();
   });
