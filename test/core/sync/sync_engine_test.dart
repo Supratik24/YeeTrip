@@ -48,9 +48,9 @@ void main() {
   });
 
   group('SyncEngine - Cloud Room & Multi-Device Sync Tests', () {
-    test('generateInviteCode produces a valid 6-7 character alphanumeric code', () {
+    test('generateInviteCode produces a secure high-entropy code', () {
       final code1 = remoteServer.generateInviteCode('Goa Beach');
-      expect(code1, matches(RegExp(r'^[A-Z]{3}-[0-9]{3}$')));
+      expect(code1, matches(RegExp(r'^GOA(-[2-9A-HJ-KMNP-Z]{4}){3}$')));
 
       final code2 = remoteServer.generateInviteCode('MUMBAI');
       expect(code2.startsWith('MUM-'), isTrue);
