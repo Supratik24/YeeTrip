@@ -67,8 +67,61 @@ void main() {
 
     expect(find.text('Manali Winter'), findsOneWidget);
     expect(find.text('Manali'), findsOneWidget);
-    expect(find.text('Completed'), findsOneWidget);
+    expect(find.text('Completed'), findsNWidgets(2));
     expect(find.textContaining('12–16 Dec'), findsOneWidget);
+  });
+
+  testWidgets('TripListScreen filters trips by search query and status chips',
+      (WidgetTester tester) async {
+    final futureStart = DateTime.now().add(const Duration(days: 10));
+    final trips = [
+      TripWithDetails(
+        id: 't-up',
+        name: 'Kasol Escape',
+        totalBudgetPaise: 2500000,
+        days: 3,
+        createdAt: DateTime.now(),
+        destination: 'Parvati Valley',
+        startDate: futureStart,
+        endDate: futureStart.add(const Duration(days: 2)),
+        travelers: const [Traveler(id: 'u1', tripId: 't-up', name: 'Kabir')],
+      ),
+      TripWithDetails(
+        id: 't-done',
+        name: 'Coorg Coffee Trail',
+        totalBudgetPaise: 2000000,
+        days: 2,
+        createdAt: DateTime.now(),
+        status: 'completed',
+        destination: 'Coorg',
+        travelers: const [Traveler(id: 'u2', tripId: 't-done', name: 'Meera')],
+      ),
+    ];
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          tripsStreamProvider.overrideWith((ref) => Stream.value(trips)),
+        ],
+        child: const MaterialApp(home: TripListScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Kasol Escape'), findsOneWidget);
+    expect(find.text('Coorg Coffee Trail'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('trip_filter_upcoming')));
+    await tester.pumpAndSettle();
+    expect(find.text('Kasol Escape'), findsOneWidget);
+    expect(find.text('Coorg Coffee Trail'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('trip_filter_all')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('trip_search_field')), 'meera');
+    await tester.pumpAndSettle();
+    expect(find.text('Kasol Escape'), findsNothing);
+    expect(find.text('Coorg Coffee Trail'), findsOneWidget);
   });
 
   testWidgets('Guest can tap Plan your first trip without being blocked by sign-in',
