@@ -228,9 +228,16 @@ abstract final class SyncTripLoader {
           ),
         );
 
-    final rawSplits = expData['splits'] as List? ?? [];
-    for (final s in rawSplits) {
-      final splitMap = Map<String, dynamic>.from(s as Map);
+    final rawSplits = (expData['splits'] as List? ?? const [])
+        .whereType<Map<dynamic, dynamic>>()
+        .map((s) => Map<String, dynamic>.from(s))
+        .toList();
+    final reconciledSplits = ConflictResolver.reconcileExpenseSplits(
+      amountPaise: expData['amountPaise'] as int,
+      paidByTravelerId: expData['paidBy'] as String,
+      splits: rawSplits,
+    );
+    for (final splitMap in reconciledSplits) {
       await db
           .into(db.expenseSplits)
           .insertOnConflictUpdate(
