@@ -126,6 +126,7 @@ class _AddEditExpenseScreenState extends ConsumerState<AddEditExpenseScreen> {
   }
 
   Future<void> _save(TripWithDetails trip) async {
+    if (_ctrl.isSaving) return;
     if (!(_ctrl.formKey.currentState?.validate() ?? false)) return;
     setState(() {
       _ctrl.splitError = null;
