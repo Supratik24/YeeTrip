@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 
 import '../../data/local/app_database.dart' hide Traveler;
@@ -96,6 +98,33 @@ abstract final class SyncConflictApplier {
             );
             pulledCount++;
           } else {
+            final existingSplits = await (db.select(
+              db.expenseSplits,
+            )..where((s) => s.expenseId.equals(existing.id))).get();
+            final localSplitsMap = <String, int>{
+              for (final s in existingSplits) s.travelerId: s.sharePaise,
+            };
+            final remoteRawSplits = (expData['splits'] as List? ?? const [])
+                .whereType<Map<dynamic, dynamic>>()
+                .map((s) => Map<String, dynamic>.from(s))
+                .toList();
+            final reconciledRemoteSplits =
+                ConflictResolver.reconcileExpenseSplits(
+                  amountPaise: expData['amountPaise'] as int,
+                  paidByTravelerId: expData['paidBy'] as String,
+                  splits: remoteRawSplits,
+                );
+            final remoteSplitsMap = <String, int>{
+              for (final s in reconciledRemoteSplits)
+                s['travelerId'] as String: s['sharePaise'] as int,
+            };
+            final localTags = DriftExpenseRepository.decodeTags(
+              existing.tagsJson,
+            );
+            final remoteTags = DriftExpenseRepository.normalizeTags(
+              (expData['tags'] as List? ?? const []).map((e) => e.toString()),
+            );
+
             final localUpdated =
                 lastSyncedSnapshotTimes[existing.id] ??
                 existing.createdAt.toUtc();
@@ -110,20 +139,51 @@ abstract final class SyncConflictApplier {
                 'amountPaise': existing.amountPaise,
                 'category': existing.category,
                 'paidBy': existing.paidBy,
+                'confirmed': existing.confirmed,
+                'upiTxnId': existing.upiTxnId,
                 'notes': existing.notes,
+                'tags': localTags,
+                'originalCurrency': existing.originalCurrency,
+                'originalAmountPaise': existing.originalAmountPaise,
+                'exchangeRate': existing.exchangeRate,
+                'isPersonal': existing.isPersonal,
+                'splits': existingSplits
+                    .map(
+                      (s) => {
+                        'travelerId': s.travelerId,
+                        'sharePaise': s.sharePaise,
+                      },
+                    )
+                    .toList(),
               },
             );
 
-            // Avoid spurious re-writes on polling when key fields match and
-            // remote timestamp is not newer.
             final isPersonal = expData['isPersonal'] as bool? ?? false;
+            final remoteConfirmed = expData['confirmed'] as bool? ?? true;
+            final remoteUpiTxn = expData['upiTxnId'] as String?;
+            final remoteOrigCurrency = expData['originalCurrency'] as String?;
+            final remoteOrigAmount = expData['originalAmountPaise'] as int?;
+            final remoteExRate = (expData['exchangeRate'] as num?)?.toDouble();
+
+            final splitsEqual =
+                localSplitsMap.length == remoteSplitsMap.length &&
+                localSplitsMap.entries.every(
+                  (e) => remoteSplitsMap[e.key] == e.value,
+                );
             final isIdenticalCore =
                 existing.description == (expData['description'] as String) &&
                 existing.amountPaise == (expData['amountPaise'] as int) &&
                 existing.category == (expData['category'] as String) &&
                 existing.paidBy == (expData['paidBy'] as String) &&
                 existing.notes == (expData['notes'] as String?) &&
-                existing.isPersonal == isPersonal;
+                existing.isPersonal == isPersonal &&
+                existing.confirmed == remoteConfirmed &&
+                existing.upiTxnId == remoteUpiTxn &&
+                existing.originalCurrency == remoteOrigCurrency &&
+                existing.originalAmountPaise == remoteOrigAmount &&
+                existing.exchangeRate == remoteExRate &&
+                jsonEncode(localTags) == jsonEncode(remoteTags) &&
+                splitsEqual;
             if (isIdenticalCore) continue;
 
             final winner = resolver.resolveWinner(
@@ -140,23 +200,15 @@ abstract final class SyncConflictApplier {
                   amountPaise: Value(expData['amountPaise'] as int),
                   category: Value(expData['category'] as String),
                   paidBy: Value(expData['paidBy'] as String),
+                  confirmed: Value(remoteConfirmed),
+                  upiTxnId: Value(remoteUpiTxn),
                   notes: Value(expData['notes'] as String?),
                   tagsJson: expData['tags'] is List
-                      ? Value(
-                          DriftExpenseRepository.encodeTags(
-                            (expData['tags'] as List).map((e) => e.toString()),
-                          ),
-                        )
+                      ? Value(DriftExpenseRepository.encodeTags(remoteTags))
                       : const Value.absent(),
-                  originalCurrency: Value(
-                    expData['originalCurrency'] as String?,
-                  ),
-                  originalAmountPaise: Value(
-                    expData['originalAmountPaise'] as int?,
-                  ),
-                  exchangeRate: Value(
-                    (expData['exchangeRate'] as num?)?.toDouble(),
-                  ),
+                  originalCurrency: Value(remoteOrigCurrency),
+                  originalAmountPaise: Value(remoteOrigAmount),
+                  exchangeRate: Value(remoteExRate),
                   isPersonal: Value(isPersonal),
                 ),
               );
@@ -165,9 +217,7 @@ abstract final class SyncConflictApplier {
                 db.expenseSplits,
               )..where((s) => s.expenseId.equals(change.entityId))).go();
 
-              final rawSplits = expData['splits'] as List? ?? [];
-              for (final s in rawSplits) {
-                final splitMap = Map<String, dynamic>.from(s as Map);
+              for (final splitMap in reconciledRemoteSplits) {
                 await db
                     .into(db.expenseSplits)
                     .insertOnConflictUpdate(
