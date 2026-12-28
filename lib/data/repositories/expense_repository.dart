@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
@@ -10,7 +11,7 @@ import '../local/app_database.dart';
 
 /// Optional hook notified after a local expense create, update, or delete
 /// commits cleanly to SQLite so sync can queue and push changes automatically.
-typedef ExpenseSyncHook = void Function({
+typedef ExpenseSyncHook = FutureOr<void> Function({
   required String tripId,
   required String expenseId,
   required bool isDelete,
@@ -213,7 +214,7 @@ class DriftExpenseRepository implements ExpenseRepository {
       }
     });
 
-    _onExpenseMutated?.call(
+    await _onExpenseMutated?.call(
       tripId: tripId,
       expenseId: expenseId,
       isDelete: false,
@@ -336,7 +337,7 @@ class DriftExpenseRepository implements ExpenseRepository {
           ..where((e) => e.id.equals(expenseId)))
         .getSingleOrNull();
     if (updated != null) {
-      _onExpenseMutated?.call(
+      await _onExpenseMutated?.call(
         tripId: updated.tripId,
         expenseId: expenseId,
         isDelete: false,
@@ -377,7 +378,7 @@ class DriftExpenseRepository implements ExpenseRepository {
     // Foreign key cascade deletes splits & comments automatically
     await (_db.delete(_db.expenses)..where((e) => e.id.equals(expenseId))).go();
     if (existing != null) {
-      _onExpenseMutated?.call(
+      await _onExpenseMutated?.call(
         tripId: existing.tripId,
         expenseId: expenseId,
         isDelete: true,
