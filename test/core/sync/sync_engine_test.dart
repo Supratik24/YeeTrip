@@ -642,5 +642,246 @@ void main() {
       expect(engineB.getSyncRoom(tripId), isNull);
       expect(await tripBRepo.getTripById(tripId), isNotNull);
     });
+
+    test('simultaneous expense entry on two devices preserves both entries and reconciles split changes',
+        () async {
+      final wiredTripRepoA = DriftTripRepository(
+        dbA,
+        null,
+        engineA.onLocalEntityRepositoryChange,
+      );
+      DriftExpenseRepository wireExpenseRepo(AppDatabase db, SyncEngine eng) {
+        return DriftExpenseRepository(
+          db,
+          null,
+          ({
+            required String tripId,
+            required String expenseId,
+            required bool isDelete,
+            Map<String, dynamic>? data,
+          }) {
+            return eng.onLocalExpenseRepositoryChange(
+              tripId: tripId,
+              expenseId: expenseId,
+              operation:
+                  isDelete ? SyncOperationType.delete : SyncOperationType.update,
+              data: data ?? const {},
+            );
+          },
+        );
+      }
+
+      final expenseRepoA = wireExpenseRepo(dbA, engineA);
+      final expenseRepoB = wireExpenseRepo(dbB, engineB);
+
+      final tripId = await wiredTripRepoA.createTrip(
+        name: 'Simultaneous Goa',
+        totalBudgetPaise: 5000000,
+        days: 3,
+        travelerNames: const ['Aarav', 'Diya'],
+      );
+      final room = await engineA.shareTrip(tripId);
+      final tripB = await engineB.joinTripByCode(room.inviteCode);
+      final aaravId = tripB.travelers.firstWhere((t) => t.name == 'Aarav').id;
+      final diyaId = tripB.travelers.firstWhere((t) => t.name == 'Diya').id;
+
+      // Both phones enter different expenses at the exact same time
+      late String expAId;
+      late String expBId;
+      await Future.wait([
+        expenseRepoA
+            .addExpense(
+              tripId: tripId,
+              description: 'Ferry Tickets',
+              amountPaise: 100000,
+              category: 'Transport',
+              paidBy: aaravId,
+              createdAt: DateTime.utc(2026, 12, 28, 10, 0),
+              splits: [
+                ExpenseSplitModel(
+                  expenseId: '',
+                  travelerId: aaravId,
+                  sharePaise: 50000,
+                ),
+                ExpenseSplitModel(
+                  expenseId: '',
+                  travelerId: diyaId,
+                  sharePaise: 50000,
+                ),
+              ],
+            )
+            .then((id) => expAId = id),
+        expenseRepoB
+            .addExpense(
+              tripId: tripId,
+              description: 'Beach Shack Lunch',
+              amountPaise: 140000,
+              category: 'Food',
+              paidBy: diyaId,
+              createdAt: DateTime.utc(2026, 12, 28, 10, 0),
+              splits: [
+                ExpenseSplitModel(
+                  expenseId: '',
+                  travelerId: aaravId,
+                  sharePaise: 70000,
+                ),
+                ExpenseSplitModel(
+                  expenseId: '',
+                  travelerId: diyaId,
+                  sharePaise: 70000,
+                ),
+              ],
+            )
+            .then((id) => expBId = id),
+      ]);
+
+      // Both sync concurrently, then do a final convergence pull
+      await Future.wait([
+        engineA.syncTrip(tripId),
+        engineB.syncTrip(tripId),
+      ]);
+      await engineA.syncTrip(tripId);
+      await engineB.syncTrip(tripId);
+
+      final allA = await expenseRepoA.getExpenses(tripId);
+      final allB = await expenseRepoB.getExpenses(tripId);
+      expect(allA.length, equals(2));
+      expect(allB.length, equals(2));
+      expect(allA.map((e) => e.id), containsAll([expAId, expBId]));
+      expect(allB.map((e) => e.id), containsAll([expAId, expBId]));
+
+      // Now Phone A changes ONLY splits & tags on expAId without changing description/amount
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await expenseRepoA.updateExpense(
+        expenseId: expAId,
+        description: 'Ferry Tickets',
+        amountPaise: 100000,
+        category: 'Transport',
+        paidBy: aaravId,
+        createdAt: DateTime.utc(2026, 12, 28, 10, 0),
+        tags: const ['ferry'],
+        splits: [
+          ExpenseSplitModel(
+            expenseId: expAId,
+            travelerId: aaravId,
+            sharePaise: 30000,
+          ),
+          ExpenseSplitModel(
+            expenseId: expAId,
+            travelerId: diyaId,
+            sharePaise: 70000,
+          ),
+        ],
+      );
+      await engineA.syncTrip(tripId);
+      await engineB.syncTrip(tripId);
+
+      final syncedOnB = (await expenseRepoB.getExpenses(tripId))
+          .firstWhere((e) => e.id == expAId);
+      expect(syncedOnB.tags, contains('ferry'));
+      expect(
+        syncedOnB.splits.firstWhere((s) => s.travelerId == diyaId).sharePaise,
+        equals(70000),
+      );
+    });
+
+    test('expense queued mid-flight automatically triggers a follow-up sync sweep',
+        () async {
+      final slowServer = _DelayedPushRemoteSyncServer(
+        delay: const Duration(milliseconds: 40),
+      );
+      final slowEngine = SyncEngine(db: dbA, remoteSync: slowServer);
+      final wiredTripRepo = DriftTripRepository(
+        dbA,
+        null,
+        slowEngine.onLocalEntityRepositoryChange,
+      );
+      final wiredExpenseRepo = DriftExpenseRepository(
+        dbA,
+        null,
+        ({
+          required String tripId,
+          required String expenseId,
+          required bool isDelete,
+          Map<String, dynamic>? data,
+        }) {
+          return slowEngine.onLocalExpenseRepositoryChange(
+            tripId: tripId,
+            expenseId: expenseId,
+            operation:
+                isDelete ? SyncOperationType.delete : SyncOperationType.update,
+            data: data ?? const {},
+          );
+        },
+      );
+
+      final tripId = await wiredTripRepo.createTrip(
+        name: 'Slow Net Trip',
+        totalBudgetPaise: 3000000,
+        days: 2,
+        travelerNames: const ['Aarav'],
+      );
+      final room = await slowEngine.shareTrip(tripId);
+      final aarav = (await (dbA.select(dbA.travelers)
+            ..where((t) => t.tripId.equals(tripId)))
+          .get())
+          .first;
+
+      await wiredExpenseRepo.addExpense(
+        tripId: tripId,
+        description: 'Entry 1',
+        amountPaise: 10000,
+        category: 'Food',
+        paidBy: aarav.id,
+        createdAt: DateTime.utc(2026, 12, 28, 11, 0),
+        splits: [
+          ExpenseSplitModel(
+            expenseId: '',
+            travelerId: aarav.id,
+            sharePaise: 10000,
+          ),
+        ],
+      );
+
+      // Start sync for Entry 1, then immediately add Entry 2 while sync is in flight
+      final firstSync = slowEngine.syncTrip(tripId);
+      await wiredExpenseRepo.addExpense(
+        tripId: tripId,
+        description: 'Entry 2',
+        amountPaise: 20000,
+        category: 'Food',
+        paidBy: aarav.id,
+        createdAt: DateTime.utc(2026, 12, 28, 11, 1),
+        splits: [
+          ExpenseSplitModel(
+            expenseId: '',
+            travelerId: aarav.id,
+            sharePaise: 20000,
+          ),
+        ],
+      );
+
+      await firstSync;
+      await Future<void>.delayed(const Duration(milliseconds: 140));
+
+      final remoteSnap = await slowServer.fetchTripByInviteCode(room.inviteCode);
+      expect(remoteSnap!.expenses.length, equals(2));
+      expect(slowEngine.queue.countForTrip(tripId), equals(0));
+    });
   });
+}
+
+class _DelayedPushRemoteSyncServer extends MockRemoteSyncServer {
+  final Duration delay;
+
+  _DelayedPushRemoteSyncServer({required this.delay});
+
+  @override
+  Future<SyncReport> pushChanges({
+    required String inviteCode,
+    required List<SyncQueueItem> queueItems,
+  }) async {
+    await Future<void>.delayed(delay);
+    return super.pushChanges(inviteCode: inviteCode, queueItems: queueItems);
+  }
 }
