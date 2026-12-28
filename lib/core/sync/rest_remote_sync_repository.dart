@@ -482,8 +482,9 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
     await cacheSnapshot(updated);
     if (hasCloudBackend) {
       if (remoteBefore == null) {
-        // First time creating this room remotely -> write full snapshot node
-        await _putRoomToRest(updated);
+        // First time pushing when remote hasn't been seen yet -> multi-path
+        // PATCH merges child records cleanly without wiping concurrent rooms.
+        await _patchRoomToRest(updated);
       } else {
         // Room already exists -> atomic per-entity writes prevent multi-phone race overwrites!
         for (final rec in restUpdates) {
@@ -582,6 +583,19 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
           ? ConflictWinner.local
           : ConflictWinner.remote,
     );
+    if (existing.entityType == SyncEntityType.expense &&
+        mergedData['amountPaise'] is int &&
+        mergedData['paidBy'] is String) {
+      final rawSplits = (mergedData['splits'] as List? ?? const [])
+          .whereType<Map<dynamic, dynamic>>()
+          .map((m) => Map<String, dynamic>.from(m))
+          .toList();
+      mergedData['splits'] = ConflictResolver.reconcileExpenseSplits(
+        amountPaise: mergedData['amountPaise'] as int,
+        paidByTravelerId: mergedData['paidBy'] as String,
+        splits: rawSplits,
+      );
+    }
     // Nothing new to write: the room already holds the merged state.
     if (jsonEncode(mergedData) == jsonEncode(existing.data)) return existing;
     final stamp = SyncClock.instance.now();
@@ -701,6 +715,64 @@ class HybridRemoteSyncRepository implements RemoteSyncRepository {
           !forceRefreshAuth &&
           _authTokenProvider != null) {
         return await _putEntityToRest(code, record, forceRefreshAuth: true);
+      }
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        throw Exception('Cloud server returned HTTP ${res.statusCode}');
+      }
+    } finally {
+      if (_httpClient == null) {
+        client.close();
+      }
+    }
+  }
+
+  Future<void> _patchRoomToRest(
+    RemoteTripSnapshot snapshot, {
+    bool forceRefreshAuth = false,
+  }) async {
+    final client = _httpClient ?? HttpClient();
+    client.connectionTimeout = const Duration(seconds: 10);
+    try {
+      final uri = await _buildRoomUri(
+        snapshot.inviteCode,
+        forceRefreshAuth: forceRefreshAuth,
+      );
+      final req = await client.patchUrl(uri);
+      req.headers.contentType = ContentType.json;
+      final currentUid = _currentUidProvider?.call()?.trim();
+      final members = <String, bool>{
+        ...?_membersByCode[snapshot.inviteCode],
+        if (currentUid != null && currentUid.isNotEmpty) currentUid: true,
+      };
+      if (members.isNotEmpty) {
+        _membersByCode[snapshot.inviteCode] = members;
+      }
+
+      final patch = <String, dynamic>{
+        'inviteCode': snapshot.inviteCode,
+        'trip': snapshot.trip.toJson(),
+        'updatedAt': DateTime.now().toUtc().toIso8601String(),
+        for (final t in snapshot.travelers)
+          'travelers/${t.entityId}': t.toJson(),
+        for (final e in snapshot.expenses) 'expenses/${e.entityId}': e.toJson(),
+        for (final i in snapshot.itineraryItems)
+          'itineraryItems/${i.entityId}': i.toJson(),
+        for (final p in snapshot.places) 'places/${p.entityId}': p.toJson(),
+        for (final c in snapshot.comments) 'comments/${c.entityId}': c.toJson(),
+        for (final r in snapshot.recurringRules)
+          'recurringRules/${r.entityId}': r.toJson(),
+        for (final c in snapshot.checklistItems)
+          'checklistItems/${c.entityId}': c.toJson(),
+        for (final b in snapshot.bookings) 'bookings/${b.entityId}': b.toJson(),
+        for (final m in members.entries) 'members/${m.key}': m.value,
+      };
+      req.write(jsonEncode(patch));
+      final res = await req.close().timeout(const Duration(seconds: 10));
+      await res.drain<void>();
+      if ((res.statusCode == 401 || res.statusCode == 403) &&
+          !forceRefreshAuth &&
+          _authTokenProvider != null) {
+        return await _patchRoomToRest(snapshot, forceRefreshAuth: true);
       }
       if (res.statusCode < 200 || res.statusCode >= 300) {
         throw Exception('Cloud server returned HTTP ${res.statusCode}');
