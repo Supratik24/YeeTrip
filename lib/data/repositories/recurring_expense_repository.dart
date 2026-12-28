@@ -334,7 +334,7 @@ class DriftRecurringExpenseRepository implements RecurringExpenseRepository {
     });
 
     for (final item in createdPayloads) {
-      _onExpenseMutated?.call(
+      await _onExpenseMutated?.call(
         tripId: rule.tripId,
         expenseId: item.id,
         isDelete: false,
