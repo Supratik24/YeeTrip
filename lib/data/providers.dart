@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/sync/sync_models.dart';
@@ -55,14 +53,12 @@ final expenseRepositoryProvider = Provider<ExpenseRepository>((ref) {
       required bool isDelete,
       Map<String, dynamic>? data,
     }) {
-      unawaited(
-        engine.onLocalExpenseRepositoryChange(
-          tripId: tripId,
-          expenseId: expenseId,
-          operation:
-              isDelete ? SyncOperationType.delete : SyncOperationType.update,
-          data: data ?? const {},
-        ),
+      return engine.onLocalExpenseRepositoryChange(
+        tripId: tripId,
+        expenseId: expenseId,
+        operation:
+            isDelete ? SyncOperationType.delete : SyncOperationType.update,
+        data: data ?? const {},
       );
     },
   );
@@ -107,14 +103,12 @@ final recurringExpenseRepositoryProvider =
       required bool isDelete,
       Map<String, dynamic>? data,
     }) {
-      unawaited(
-        engine.onLocalExpenseRepositoryChange(
-          tripId: tripId,
-          expenseId: expenseId,
-          operation:
-              isDelete ? SyncOperationType.delete : SyncOperationType.update,
-          data: data ?? const {},
-        ),
+      return engine.onLocalExpenseRepositoryChange(
+        tripId: tripId,
+        expenseId: expenseId,
+        operation:
+            isDelete ? SyncOperationType.delete : SyncOperationType.update,
+        data: data ?? const {},
       );
     },
     engine.onLocalEntityRepositoryChange,
