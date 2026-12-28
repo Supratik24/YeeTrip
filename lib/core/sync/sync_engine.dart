@@ -30,6 +30,7 @@ class SyncEngine {
   final Map<String, TripSyncRoom> _rooms = {};
   final _roomStreamControllers = <String, StreamController<TripSyncRoom?>>{};
   final Map<String, Future<SyncReport>> _inFlightSyncs = {};
+  final Set<String> _resyncAfterInFlight = {};
   final Map<String, DateTime> _lastSyncedSnapshotTimes = {};
 
   /// Entity data as last agreed with the room (after a completed sync cycle),
@@ -276,15 +277,28 @@ class SyncEngine {
   }
 
   /// Performs a coalesced bidirectional sync cycle for [tripId].
+  /// If new local mutations enter the queue while a cycle is already running,
+  /// schedules one follow-up sweep right after completion.
   Future<SyncReport> syncTrip(String tripId) {
     final existing = _inFlightSyncs[tripId];
-    if (existing != null) return existing;
+    if (existing != null) {
+      if (_syncQueue.countForTrip(tripId) > 0) {
+        _resyncAfterInFlight.add(tripId);
+      }
+      return existing;
+    }
 
     final future = _performSyncTrip(tripId);
     _inFlightSyncs[tripId] = future;
     return future.whenComplete(() {
       if (identical(_inFlightSyncs[tripId], future)) {
         _inFlightSyncs.remove(tripId);
+      }
+      if (_resyncAfterInFlight.remove(tripId) &&
+          _syncQueue.countForTrip(tripId) > 0 &&
+          hasLiveTransport(tripId) &&
+          _remoteSync.isOnline) {
+        scheduleAutoSync(tripId);
       }
     });
   }
