@@ -116,6 +116,7 @@ abstract final class SyncCycleRunner {
           tripId: tripId,
           remoteChanges: remoteChanges,
           pendingDeletes: pendingDeletes,
+          lastSyncedSnapshotTimes: lastSyncedSnapshotTimes,
           buildTripSnapshot: buildTripSnapshot,
         );
       }
@@ -160,6 +161,7 @@ abstract final class SyncCycleRunner {
     required String tripId,
     required List<SyncEntityRecord> remoteChanges,
     required Set<String> pendingDeletes,
+    required Map<String, DateTime> lastSyncedSnapshotTimes,
     required Future<RemoteTripSnapshot> Function(
       String tripId, {
       String? inviteCode,
@@ -180,15 +182,21 @@ abstract final class SyncCycleRunner {
     );
     final missingQueue = <SyncQueueItem>[];
     final nowUtc = DateTime.now().toUtc();
+    // Over LAN P2P, host snapshots omit tombstones; skip items we previously
+    // synced so host-side deletions are not resurrected back onto the host.
+    final isLanOnly = !remoteSync.hasCloudBackend;
 
     void addMissing(SyncEntityType type, List<SyncEntityRecord> records) {
       final remoteIds = remoteIdsByType[type] ?? const <String>{};
       for (final rec in records) {
+        final blockedByLanHistory =
+            isLanOnly && lastSyncedSnapshotTimes.containsKey(rec.entityId);
         if (!remoteIds.contains(rec.entityId) &&
-            !pendingDeletes.contains(rec.entityId)) {
+            !pendingDeletes.contains(rec.entityId) &&
+            !blockedByLanHistory) {
           missingQueue.add(
             SyncQueueItem(
-              id: 'backfill_${rec.entityId}_${nowUtc.millisecondsSinceEpoch}',
+              id: 'backfill_${rec.entityId}_${nowUtc.microsecondsSinceEpoch}',
               tripId: tripId,
               entityType: type,
               entityId: rec.entityId,
@@ -209,6 +217,8 @@ abstract final class SyncCycleRunner {
     addMissing(SyncEntityType.tripPlace, localSnap.places);
     addMissing(SyncEntityType.expenseComment, localSnap.comments);
     addMissing(SyncEntityType.recurringRule, localSnap.recurringRules);
+    addMissing(SyncEntityType.checklistItem, localSnap.checklistItems);
+    addMissing(SyncEntityType.tripBooking, localSnap.bookings);
 
     if (missingQueue.isEmpty) return 0;
 
