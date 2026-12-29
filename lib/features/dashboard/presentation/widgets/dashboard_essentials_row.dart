@@ -40,15 +40,15 @@ class DashboardEssentialsRow extends StatelessWidget {
                   borderRadius: BorderRadius.circular(12),
                   onTap: () => context.push('/trips/${trip.id}/bookings'),
                   child: Padding(
-                    padding: const EdgeInsets.all(12),
+                    padding: const EdgeInsets.all(10),
                     child: Row(
                       children: [
                         CircleAvatar(
-                          radius: 18,
+                          radius: 15,
                           backgroundColor: cs.secondaryContainer,
                           child: Icon(
                             Icons.confirmation_number_outlined,
-                            size: 18,
+                            size: 16,
                             color: cs.onSecondaryContainer,
                           ),
                         ),
@@ -90,15 +90,15 @@ class DashboardEssentialsRow extends StatelessWidget {
                   borderRadius: BorderRadius.circular(12),
                   onTap: () => context.push('/trips/${trip.id}/checklists'),
                   child: Padding(
-                    padding: const EdgeInsets.all(12),
+                    padding: const EdgeInsets.all(10),
                     child: Row(
                       children: [
                         CircleAvatar(
-                          radius: 18,
+                          radius: 15,
                           backgroundColor: cs.tertiaryContainer,
                           child: Icon(
                             Icons.checklist_rounded,
-                            size: 18,
+                            size: 16,
                             color: cs.onTertiaryContainer,
                           ),
                         ),
@@ -134,22 +134,22 @@ class DashboardEssentialsRow extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         Card(
           key: const Key('dashboard_contacts_sos_card'),
           child: InkWell(
             borderRadius: BorderRadius.circular(12),
             onTap: () => EmergencyContactsSheet.show(context, trip: trip),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
               child: Row(
                 children: [
                   CircleAvatar(
-                    radius: 17,
+                    radius: 15,
                     backgroundColor: cs.errorContainer.withValues(alpha: 0.7),
                     child: Icon(
                       Icons.contact_phone_outlined,
-                      size: 18,
+                      size: 16,
                       color: cs.onErrorContainer,
                     ),
                   ),
