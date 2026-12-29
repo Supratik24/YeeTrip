@@ -40,42 +40,18 @@ class TripPlanHubScreen extends ConsumerWidget {
                     EmergencyContactsSheet.show(context, trip: trip),
               ),
           ],
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Trip Plan Hub'),
-              Text(
-                tripName,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-              ),
-            ],
+          title: Text(
+            'Plan • $tripName',
+            overflow: TextOverflow.ellipsis,
           ),
           bottom: const TabBar(
             isScrollable: true,
             tabAlignment: TabAlignment.start,
             tabs: [
-              Tab(
-                key: Key('plan_tab_itinerary'),
-                icon: Icon(Icons.event_note_outlined),
-                text: 'Itinerary',
-              ),
-              Tab(
-                key: Key('plan_tab_bookings'),
-                icon: Icon(Icons.confirmation_number_outlined),
-                text: 'Bookings',
-              ),
-              Tab(
-                key: Key('plan_tab_packing'),
-                icon: Icon(Icons.checklist_rounded),
-                text: 'Packing',
-              ),
-              Tab(
-                key: Key('plan_tab_places'),
-                icon: Icon(Icons.map_outlined),
-                text: 'Map & Places',
-              ),
+              Tab(key: Key('plan_tab_itinerary'), text: 'Itinerary'),
+              Tab(key: Key('plan_tab_bookings'), text: 'Bookings'),
+              Tab(key: Key('plan_tab_packing'), text: 'Packing'),
+              Tab(key: Key('plan_tab_places'), text: 'Map'),
             ],
           ),
         ),
