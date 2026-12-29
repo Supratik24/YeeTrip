@@ -47,14 +47,8 @@ class DashboardScreen extends ConsumerWidget {
           IconButton(
             key: const Key('dashboard_plan_hub_btn'),
             icon: const Icon(Icons.explore_outlined),
-            tooltip: 'Trip Plan Hub (Itinerary, Bookings, Packing, Map)',
+            tooltip: 'Trip Plan & Bookings',
             onPressed: () => context.push('/trips/${trip.id}/plan'),
-          ),
-          IconButton(
-            key: const Key('dashboard_itinerary_btn'),
-            icon: const Icon(Icons.event_note_outlined),
-            tooltip: 'Day-by-Day Itinerary',
-            onPressed: () => context.push('/trips/${trip.id}/itinerary'),
           ),
           IconButton(
             key: const Key('dashboard_notifications_btn'),
@@ -122,27 +116,11 @@ class DashboardScreen extends ConsumerWidget {
                 ],
                 // 1. Metric Cards
                 DashboardMetricCards(trip: effectiveTrip),
-                const SizedBox(height: 16),
+                const SizedBox(height: 10),
 
                 // 1b. Day-by-Day Itinerary Planner Card
                 _DashboardItineraryCard(trip: effectiveTrip),
-                const SizedBox(height: 10),
-
-                // 1b-2. Bookings & Packing Quick Essentials Row
-                DashboardEssentialsRow(trip: effectiveTrip),
                 const SizedBox(height: 12),
-
-                // 1c. Photo Gallery & Share Summary Card quick row
-                _DashboardGalleryShareRow(
-                  trip: effectiveTrip,
-                  expenses: expenses,
-                  showGallery: labsEnabled,
-                ),
-                const SizedBox(height: 12),
-
-                // 1d. Offline Places & Map Pins card
-                _DashboardPlacesCard(trip: effectiveTrip),
-                const SizedBox(height: 16),
 
                 // 2. Cooked Meter
                 CookedMeterWidget(
@@ -150,22 +128,22 @@ class DashboardScreen extends ConsumerWidget {
                   totalBudgetPaise: effectiveTrip.totalBudgetPaise,
                   currencyCode: effectiveTrip.currency,
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
 
                 if (labsEnabled) ...[
-                  // 2b. Spending Streak & Gamification (Labs)
+                  // 2c. Spending Streak & Gamification (Labs)
                   SpendingStreakCard(
                     trip: effectiveTrip,
                     expenses: expenses,
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 12),
 
                   // 3. Spending Velocity & Forecast (Labs)
                   SpendingVelocityCard(
                     trip: effectiveTrip,
                     expenses: expenses,
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 12),
                 ],
 
                 // 3b. Daily Spending Chart
@@ -173,17 +151,29 @@ class DashboardScreen extends ConsumerWidget {
                   trip: effectiveTrip,
                   expenses: expenses,
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
 
                 // 4. Planned vs Actual Bars (Turns error color when over plan)
                 PlannedVsActualBars(
                   trip: effectiveTrip,
                   expenses: expenses,
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
 
                 // 5. Pie Chart of Planned Category Split
                 CategoryPieChart(trip: effectiveTrip),
+                const SizedBox(height: 12),
+
+                // 6. Secondary Trip Tools (Contacts, Bookings, Packing, Places, Share)
+                DashboardEssentialsRow(trip: effectiveTrip),
+                const SizedBox(height: 10),
+                _DashboardGalleryShareRow(
+                  trip: effectiveTrip,
+                  expenses: expenses,
+                  showGallery: labsEnabled,
+                ),
+                const SizedBox(height: 10),
+                _DashboardPlacesCard(trip: effectiveTrip),
               ]),
             ),
           );
