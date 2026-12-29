@@ -130,7 +130,7 @@ class _HeroBudgetCard extends StatelessWidget {
           ),
         ],
       ),
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -173,6 +173,7 @@ class _HeroBudgetCard extends StatelessWidget {
               currencyCode: trip.currency,
               style: theme.textTheme.displaySmall?.copyWith(
                 color: onHero,
+                fontSize: 26,
                 fontWeight: FontWeight.w800,
               ),
             ),
@@ -213,7 +214,7 @@ class _MetricCard extends StatelessWidget {
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(12),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -221,12 +222,12 @@ class _MetricCard extends StatelessWidget {
             Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(7),
+                  padding: const EdgeInsets.all(6),
                   decoration: BoxDecoration(
                     color: tint.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                  child: Icon(icon, size: 16, color: tint),
+                  child: Icon(icon, size: 15, color: tint),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -242,14 +243,15 @@ class _MetricCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
               child: AnimatedMoney(
                 paise: paise,
                 currencyCode: currency,
-                style: theme.textTheme.titleLarge?.copyWith(
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontSize: 16.5,
                   fontWeight: FontWeight.w800,
                   color: tint == theme.colorScheme.error ? tint : null,
                 ),
