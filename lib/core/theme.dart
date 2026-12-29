@@ -13,9 +13,9 @@ class AppTheme {
   static const brandLime = Color(0xFFB8F35A);
   static const _errorColor = Color(0xFFE5484D);
 
-  static const double radiusSm = 12;
-  static const double radiusMd = 18;
-  static const double radiusLg = 26;
+  static const double radiusSm = 10;
+  static const double radiusMd = 14;
+  static const double radiusLg = 18;
 
   /// Signature gradient for hero cards and highlights.
   static const LinearGradient heroGradient = LinearGradient(
@@ -44,23 +44,67 @@ class AppTheme {
         );
 
     final base = isDark ? ThemeData.dark() : ThemeData.light();
-    final textTheme = GoogleFonts.plusJakartaSansTextTheme(base.textTheme)
+    final baseText = GoogleFonts.plusJakartaSansTextTheme(base.textTheme);
+    final textTheme = baseText
         .copyWith(
-          displaySmall: GoogleFonts.plusJakartaSans(
+          displaySmall: baseText.displaySmall?.copyWith(
+            fontSize: 27,
             fontWeight: FontWeight.w800,
-            letterSpacing: -1,
+            letterSpacing: -0.7,
+            height: 1.15,
           ),
-          headlineMedium: GoogleFonts.plusJakartaSans(
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.8,
-          ),
-          headlineSmall: GoogleFonts.plusJakartaSans(
-            fontWeight: FontWeight.w800,
+          headlineMedium: baseText.headlineMedium?.copyWith(
+            fontSize: 21,
+            fontWeight: FontWeight.w700,
             letterSpacing: -0.5,
+            height: 1.2,
           ),
-          titleLarge: GoogleFonts.plusJakartaSans(
-            fontWeight: FontWeight.w800,
+          headlineSmall: baseText.headlineSmall?.copyWith(
+            fontSize: 18.5,
+            fontWeight: FontWeight.w700,
             letterSpacing: -0.3,
+            height: 1.22,
+          ),
+          titleLarge: baseText.titleLarge?.copyWith(
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.2,
+            height: 1.25,
+          ),
+          titleMedium: baseText.titleMedium?.copyWith(
+            fontSize: 14.5,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.1,
+            height: 1.3,
+          ),
+          titleSmall: baseText.titleSmall?.copyWith(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            height: 1.3,
+          ),
+          bodyLarge: baseText.bodyLarge?.copyWith(
+            fontSize: 14,
+            height: 1.35,
+          ),
+          bodyMedium: baseText.bodyMedium?.copyWith(
+            fontSize: 13,
+            height: 1.35,
+          ),
+          bodySmall: baseText.bodySmall?.copyWith(
+            fontSize: 11.5,
+            height: 1.3,
+          ),
+          labelLarge: baseText.labelLarge?.copyWith(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+          ),
+          labelMedium: baseText.labelMedium?.copyWith(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+          ),
+          labelSmall: baseText.labelSmall?.copyWith(
+            fontSize: 10.5,
+            fontWeight: FontWeight.w500,
           ),
         )
         .apply(bodyColor: scheme.onSurface, displayColor: scheme.onSurface);
@@ -111,7 +155,8 @@ class AppTheme {
         surfaceTintColor: Colors.transparent,
         titleTextStyle: textTheme.titleLarge?.copyWith(
           color: scheme.onSurface,
-          fontSize: 22,
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
         ),
       ),
       cardTheme: CardThemeData(
@@ -143,38 +188,38 @@ class AppTheme {
         errorBorder: inputBorder(scheme.error),
         focusedErrorBorder: inputBorder(scheme.error, 2),
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 18,
-          vertical: 16,
+          horizontal: 14,
+          vertical: 12,
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
           shape: pill,
-          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+          textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
           shape: pill,
-          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+          textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
           shape: pill,
           side: BorderSide(color: scheme.outlineVariant),
-          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           shape: pill,
-          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
         ),
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
@@ -182,7 +227,10 @@ class AppTheme {
         highlightElevation: 4,
         backgroundColor: scheme.primary,
         foregroundColor: scheme.onPrimary,
-        extendedTextStyle: const TextStyle(fontWeight: FontWeight.w800),
+        extendedTextStyle: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+        ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(radiusMd + 2),
         ),
@@ -190,22 +238,23 @@ class AppTheme {
       chipTheme: ChipThemeData(
         shape: pill,
         side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),
-        labelStyle: textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        labelStyle: textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(shape: WidgetStatePropertyAll(pill)),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        height: 70,
+        height: 64,
         elevation: 0,
         backgroundColor: surface.withValues(alpha: 0.96),
         indicatorColor: scheme.primaryContainer,
         indicatorShape: pill,
         labelTextStyle: WidgetStateProperty.resolveWith(
-          (states) => textTheme.labelMedium?.copyWith(
+          (states) => textTheme.labelSmall?.copyWith(
+            fontSize: 11,
             fontWeight: states.contains(WidgetState.selected)
-                ? FontWeight.w800
+                ? FontWeight.w700
                 : FontWeight.w500,
           ),
         ),
