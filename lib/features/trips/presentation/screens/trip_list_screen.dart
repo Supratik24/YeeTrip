@@ -322,18 +322,23 @@ class _TripListScreenState extends ConsumerState<TripListScreen> {
               child: Column(
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
                     child: TextField(
                       key: const Key('trip_search_field'),
                       controller: _searchController,
+                      style: theme.textTheme.bodyMedium,
                       onChanged: (v) => setState(() => _searchQuery = v),
                       decoration: InputDecoration(
                         hintText: 'Search trips, destinations, or travelers',
-                        prefixIcon: const Icon(Icons.search),
+                        prefixIcon: const Icon(Icons.search, size: 19),
                         isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 9,
+                        ),
                         suffixIcon: _searchQuery.isNotEmpty
                             ? IconButton(
-                                icon: const Icon(Icons.clear),
+                                icon: const Icon(Icons.clear, size: 18),
                                 onPressed: () {
                                   _searchController.clear();
                                   setState(() => _searchQuery = '');
@@ -356,12 +361,13 @@ class _TripListScreenState extends ConsumerState<TripListScreen> {
                         ]) ...[
                           ChoiceChip(
                             key: Key('trip_filter_${entry.$1}'),
+                            visualDensity: VisualDensity.compact,
                             label: Text(entry.$2),
                             selected: _statusFilter == entry.$1,
                             onSelected: (_) =>
                                 setState(() => _statusFilter = entry.$1),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 6),
                         ],
                       ],
                     ),
@@ -524,7 +530,7 @@ class _TripListScreenState extends ConsumerState<TripListScreen> {
                                             ),
                                           ),
                                         Padding(
-                                          padding: const EdgeInsets.all(16),
+                                          padding: const EdgeInsets.all(14),
                                           child: Column(
                                             crossAxisAlignment:
                                                 CrossAxisAlignment.start,
@@ -612,7 +618,7 @@ class _TripListScreenState extends ConsumerState<TripListScreen> {
                                                           overflow: TextOverflow
                                                               .ellipsis,
                                                           style: TextStyle(
-                                                            fontSize: 13,
+                                                            fontSize: 12,
                                                             color: Colors
                                                                 .grey
                                                                 .shade600,
@@ -709,7 +715,7 @@ class _TripListScreenState extends ConsumerState<TripListScreen> {
                                                   ),
                                                 ],
                                               ),
-                                              const SizedBox(height: 16),
+                                              const SizedBox(height: 12),
                                               Row(
                                                 children: [
                                                   Expanded(
