@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/ml/ml_providers.dart';
 import '../../../../core/ml/spending_velocity_predictor.dart';
 import '../../../../core/money.dart';
+import '../../../../core/widgets/motion.dart';
 import '../../../budget/domain/rebalance.dart';
 import '../../../expenses/domain/expense_model.dart';
 import '../../../trips/domain/trip_model.dart';
@@ -23,6 +24,7 @@ class SpendingVelocityCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final predictor = ref.watch(spendingVelocityPredictorProvider);
     final theme = Theme.of(context);
+    final reduced = Motion.reduced(context);
 
     // Compute elapsed days from trip creation date
     final now = DateTime.now();
@@ -113,7 +115,8 @@ class SpendingVelocityCard extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Container(
+                AnimatedContainer(
+                  duration: reduced ? Duration.zero : Motion.medium,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
                     vertical: 4,
@@ -122,12 +125,16 @@ class SpendingVelocityCard extends ConsumerWidget {
                     color: badgeColor,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Text(
-                    riskLabel,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: badgeTextColor,
+                  child: AnimatedSwitcher(
+                    duration: reduced ? Duration.zero : Motion.short,
+                    child: Text(
+                      riskLabel,
+                      key: ValueKey<String>(riskLabel),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: badgeTextColor,
+                      ),
                     ),
                   ),
                 ),
@@ -141,8 +148,15 @@ class SpendingVelocityCard extends ConsumerWidget {
                 Expanded(
                   child: _MetricTile(
                     label: 'Daily Burn Rate',
-                    value:
-                        '${Money.formatAmount(report.dailyBurnRatePaise, currencyCode: trip.currency)}/day',
+                    valueChild: AnimatedMoney(
+                      paise: report.dailyBurnRatePaise,
+                      currencyCode: trip.currency,
+                      suffix: '/day',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
                     subtext: 'Day ${report.elapsedDays} of ${report.totalTripDays}',
                   ),
                 ),
@@ -150,9 +164,15 @@ class SpendingVelocityCard extends ConsumerWidget {
                 Expanded(
                   child: _MetricTile(
                     label: 'Projected Total',
-                    value: Money.formatAmount(
-                      report.projectedTotalSpendPaise,
+                    valueChild: AnimatedMoney(
+                      paise: report.projectedTotalSpendPaise,
                       currencyCode: trip.currency,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: report.isDeficitProjected
+                            ? theme.colorScheme.error
+                            : theme.colorScheme.onSurface,
+                      ),
                     ),
                     subtext: report.isDeficitProjected
                         ? '${Money.formatAmount(report.projectedVariancePaise.abs(), currencyCode: trip.currency)} Deficit'
@@ -236,13 +256,13 @@ class SpendingVelocityCard extends ConsumerWidget {
 
 class _MetricTile extends StatelessWidget {
   final String label;
-  final String value;
+  final Widget valueChild;
   final String subtext;
   final bool isWarning;
 
   const _MetricTile({
     required this.label,
-    required this.value,
+    required this.valueChild,
     required this.subtext,
     this.isWarning = false,
   });
@@ -266,15 +286,10 @@ class _MetricTile extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          Text(
-            value,
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.bold,
-              color: isWarning
-                  ? theme.colorScheme.error
-                  : theme.colorScheme.onSurface,
-            ),
-            overflow: TextOverflow.ellipsis,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: valueChild,
           ),
           const SizedBox(height: 2),
           Text(
