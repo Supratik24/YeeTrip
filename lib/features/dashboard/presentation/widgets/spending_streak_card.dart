@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/ml/spending_streak_calculator.dart';
 import '../../../../core/money.dart';
+import '../../../../core/widgets/motion.dart';
 import '../../../expenses/domain/expense_model.dart';
 import '../../../trips/domain/trip_model.dart';
 
@@ -20,6 +21,7 @@ class SpendingStreakCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final reduced = Motion.reduced(context);
     final report = SpendingStreakCalculator.calculate(
       trip: trip,
       expenses: expenses,
@@ -37,7 +39,8 @@ class SpendingStreakCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Container(
+                AnimatedContainer(
+                  duration: reduced ? Duration.zero : Motion.medium,
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
                     color: hasActiveStreak
@@ -76,7 +79,8 @@ class SpendingStreakCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Container(
+                AnimatedContainer(
+                  duration: reduced ? Duration.zero : Motion.medium,
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
@@ -85,13 +89,17 @@ class SpendingStreakCard extends StatelessWidget {
                         : colorScheme.errorContainer,
                     borderRadius: BorderRadius.circular(16),
                   ),
-                  child: Text(
-                    '🔥 ${report.currentStreakDays}d',
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: hasActiveStreak
-                          ? colorScheme.onPrimaryContainer
-                          : colorScheme.onErrorContainer,
+                  child: AnimatedSwitcher(
+                    duration: reduced ? Duration.zero : Motion.short,
+                    child: Text(
+                      '🔥 ${report.currentStreakDays}d',
+                      key: ValueKey<int>(report.currentStreakDays),
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: hasActiveStreak
+                            ? colorScheme.onPrimaryContainer
+                            : colorScheme.onErrorContainer,
+                      ),
                     ),
                   ),
                 ),
@@ -122,7 +130,8 @@ class SpendingStreakCard extends StatelessWidget {
                     ),
                 };
 
-                return Container(
+                return AnimatedContainer(
+                  duration: reduced ? Duration.zero : Motion.medium,
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
