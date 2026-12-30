@@ -150,6 +150,8 @@ class AnimatedMoney extends StatelessWidget {
   final String currencyCode;
   final TextStyle? style;
   final String prefix;
+  final String suffix;
+  final Duration duration;
 
   const AnimatedMoney({
     super.key,
@@ -157,16 +159,18 @@ class AnimatedMoney extends StatelessWidget {
     this.currencyCode = 'INR',
     this.style,
     this.prefix = '',
+    this.suffix = '',
+    this.duration = Motion.long,
   });
 
   @override
   Widget build(BuildContext context) {
     return TweenAnimationBuilder<double>(
-      tween: Tween<double>(end: paise.toDouble()),
-      duration: Motion.reduced(context) ? Duration.zero : Motion.long,
+      tween: Tween<double>(begin: 0, end: paise.toDouble()),
+      duration: Motion.reduced(context) ? Duration.zero : duration,
       curve: Motion.emphasized,
       builder: (context, value, _) => Text(
-        '$prefix${Money.formatAmount(value.round(), currencyCode: currencyCode)}',
+        '$prefix${Money.formatAmount(value.round(), currencyCode: currencyCode)}$suffix',
         style: style,
       ),
     );
@@ -179,6 +183,7 @@ class AnimatedProgressBar extends StatelessWidget {
   final Color? color;
   final Color? backgroundColor;
   final double height;
+  final Duration duration;
 
   const AnimatedProgressBar({
     super.key,
@@ -186,14 +191,15 @@ class AnimatedProgressBar extends StatelessWidget {
     this.color,
     this.backgroundColor,
     this.height = 8,
+    this.duration = Motion.long,
   });
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return TweenAnimationBuilder<double>(
-      tween: Tween<double>(end: value.clamp(0, 1).toDouble()),
-      duration: Motion.reduced(context) ? Duration.zero : Motion.long,
+      tween: Tween<double>(begin: 0, end: value.clamp(0, 1).toDouble()),
+      duration: Motion.reduced(context) ? Duration.zero : duration,
       curve: Motion.emphasized,
       builder: (context, v, _) => ClipRRect(
         borderRadius: BorderRadius.circular(height),
@@ -276,11 +282,17 @@ IndexedWidgetBuilder staggered(IndexedWidgetBuilder builder) {
 }
 
 /// Staggers a fixed list of children (e.g. dashboard cards) so they cascade
-/// in one after another.
-List<Widget> staggerChildren(List<Widget> children) => [
-  for (var i = 0; i < children.length; i++)
-    FadeSlideIn(index: i, child: children[i]),
-];
+/// in one after another, skipping pure spacer boxes.
+List<Widget> staggerChildren(List<Widget> children) {
+  var step = 0;
+  return [
+    for (final child in children)
+      if (child is SizedBox && child.child == null)
+        child
+      else
+        FadeSlideIn(index: step++, child: child),
+  ];
+}
 
 /// Press-down scale feedback that does not compete with the child's own
 /// gestures (uses raw pointer events), so it can wrap Cards with InkWells.
