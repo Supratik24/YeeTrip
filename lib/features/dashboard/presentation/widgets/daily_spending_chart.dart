@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../core/money.dart';
+import '../../../../core/widgets/motion.dart';
 import '../../../expenses/domain/expense_model.dart';
 import '../../../trips/domain/trip_model.dart';
 
@@ -127,6 +128,7 @@ class _DailySpendingChartState extends State<DailySpendingChart> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final reduced = Motion.reduced(context);
     final summary = DailySpendSummary.analyze(
       trip: widget.trip,
       expenses: widget.expenses,
@@ -236,21 +238,48 @@ class _DailySpendingChartState extends State<DailySpendingChart> {
             const SizedBox(height: 16),
             SizedBox(
               height: 185,
-              child: _showLineChart
-                  ? _buildLineChart(
-                      theme,
-                      colorScheme,
-                      summary,
-                      ceilingMajor,
-                      targetMajor,
-                    )
-                  : _buildBarChart(
-                      theme,
-                      colorScheme,
-                      summary,
-                      ceilingMajor,
-                      targetMajor,
+              child: TweenAnimationBuilder<double>(
+                tween: Tween<double>(begin: 0.0, end: 1.0),
+                duration: reduced ? Duration.zero : Motion.long,
+                curve: Motion.emphasized,
+                builder: (context, reveal, _) => AnimatedSwitcher(
+                  duration: reduced ? Duration.zero : Motion.medium,
+                  switchInCurve: Motion.emphasized,
+                  switchOutCurve: Curves.easeIn,
+                  transitionBuilder: (child, anim) => FadeTransition(
+                    opacity: anim,
+                    child: ScaleTransition(
+                      scale: Tween<double>(begin: 0.96, end: 1.0).animate(anim),
+                      child: child,
                     ),
+                  ),
+                  child: _showLineChart
+                      ? KeyedSubtree(
+                          key: const ValueKey<String>('line'),
+                          child: _buildLineChart(
+                            theme,
+                            colorScheme,
+                            summary,
+                            ceilingMajor,
+                            targetMajor,
+                            reveal,
+                            reduced,
+                          ),
+                        )
+                      : KeyedSubtree(
+                          key: const ValueKey<String>('bar'),
+                          child: _buildBarChart(
+                            theme,
+                            colorScheme,
+                            summary,
+                            ceilingMajor,
+                            targetMajor,
+                            reveal,
+                            reduced,
+                          ),
+                        ),
+                ),
+              ),
             ),
           ],
         ),
@@ -270,6 +299,8 @@ class _DailySpendingChartState extends State<DailySpendingChart> {
     DailySpendSummary summary,
     double ceilingMajor,
     double targetMajor,
+    double reveal,
+    bool reduced,
   ) {
     final totalCount = summary.points.length;
     final barWidth = totalCount <= 5
@@ -277,6 +308,8 @@ class _DailySpendingChartState extends State<DailySpendingChart> {
         : (totalCount <= 10 ? 14.0 : 9.0);
 
     return BarChart(
+      duration: reduced ? Duration.zero : Motion.medium,
+      curve: Motion.emphasized,
       BarChartData(
         maxY: ceilingMajor,
         minY: 0,
@@ -392,7 +425,7 @@ class _DailySpendingChartState extends State<DailySpendingChart> {
             x: idx,
             barRods: [
               BarChartRodData(
-                toY: pt.amountPaise / 100.0,
+                toY: (pt.amountPaise / 100.0) * reveal,
                 width: barWidth,
                 color: barColor,
                 borderRadius: const BorderRadius.vertical(
@@ -412,10 +445,14 @@ class _DailySpendingChartState extends State<DailySpendingChart> {
     DailySpendSummary summary,
     double ceilingMajor,
     double targetMajor,
+    double reveal,
+    bool reduced,
   ) {
     final totalCount = summary.points.length;
 
     return LineChart(
+      duration: reduced ? Duration.zero : Motion.medium,
+      curve: Motion.emphasized,
       LineChartData(
         minY: 0,
         maxY: ceilingMajor,
@@ -526,7 +563,7 @@ class _DailySpendingChartState extends State<DailySpendingChart> {
               totalCount,
               (i) => FlSpot(
                 i.toDouble(),
-                summary.points[i].amountPaise / 100.0,
+                (summary.points[i].amountPaise / 100.0) * reveal,
               ),
             ),
             isCurved: true,
