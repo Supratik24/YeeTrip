@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/money.dart';
+import '../../../../core/widgets/motion.dart';
 
 enum CookedStatus {
   chill,
@@ -86,105 +87,146 @@ class CookedMeterWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final reduced = Motion.reduced(context);
     final ratio = totalBudgetPaise > 0
         ? totalSpentPaise / totalBudgetPaise
         : 0.0;
-    final percentInt = (ratio * 100).round();
+    final percentTarget = ratio * 100;
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return TweenAnimationBuilder<Color?>(
+      tween: ColorTween(end: color),
+      duration: reduced ? Duration.zero : Motion.medium,
+      curve: Motion.emphasized,
+      builder: (context, animatedColor, _) {
+        final activeColor = animatedColor ?? color;
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Row(
-                    children: [
-                      Icon(icon, color: color, size: 22),
-                      const SizedBox(width: 8),
-                      Expanded(
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Row(
+                        children: [
+                          AnimatedSwitcher(
+                            duration: reduced ? Duration.zero : Motion.medium,
+                            transitionBuilder: (child, anim) => ScaleTransition(
+                              scale: anim,
+                              child: FadeTransition(opacity: anim, child: child),
+                            ),
+                            child: Icon(
+                              icon,
+                              key: ValueKey<CookedStatus>(status),
+                              color: activeColor,
+                              size: 22,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Cooked meter',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    AnimatedContainer(
+                      duration: reduced ? Duration.zero : Motion.medium,
+                      curve: Motion.emphasized,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: activeColor.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: AnimatedSwitcher(
+                        duration: reduced ? Duration.zero : Motion.short,
                         child: Text(
-                          'Cooked meter',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleMedium?.copyWith(
+                          label,
+                          key: ValueKey<String>(label),
+                          style: TextStyle(
+                            color: activeColor,
                             fontWeight: FontWeight.bold,
+                            fontSize: 13,
                           ),
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      color: color,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
                     ),
-                  ),
+                  ],
                 ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: LinearProgressIndicator(
-                value: ratio.clamp(0.0, 1.0),
-                minHeight: 10,
-                backgroundColor: Colors.grey.shade200,
-                valueColor: AlwaysStoppedAnimation<Color>(color),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Text(
-                    description,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Colors.grey.shade600,
+                const SizedBox(height: 12),
+                AnimatedProgressBar(
+                  value: ratio,
+                  height: 10,
+                  color: activeColor,
+                  backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: AnimatedSwitcher(
+                        duration: reduced ? Duration.zero : Motion.short,
+                        layoutBuilder: (currentChild, previousChildren) =>
+                            Stack(
+                          alignment: Alignment.centerLeft,
+                          children: [
+                            ...previousChildren,
+                            ?currentChild,
+                          ],
+                        ),
+                        child: Text(
+                          description,
+                          key: ValueKey<String>(description),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    TweenAnimationBuilder<double>(
+                      tween: Tween<double>(begin: 0, end: percentTarget),
+                      duration: reduced ? Duration.zero : Motion.long,
+                      curve: Motion.emphasized,
+                      builder: (context, pct, _) => Text(
+                        '${pct.round()}% spent',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: activeColor,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(height: 4),
                 Text(
-                  '$percentInt% spent',
+                  '${Money.formatAmount(totalSpentPaise, currencyCode: currencyCode)} of ${Money.formatAmount(totalBudgetPaise, currencyCode: currencyCode)}',
                   style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: color,
+                    fontSize: 11,
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 4),
-            Text(
-              '${Money.formatAmount(totalSpentPaise, currencyCode: currencyCode)} of ${Money.formatAmount(totalBudgetPaise, currencyCode: currencyCode)}',
-              style: TextStyle(
-                fontSize: 11,
-                color: Colors.grey.shade500,
-              ),
-            ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }
