@@ -78,7 +78,7 @@ class DashboardScreen extends ConsumerWidget {
         ],
       ),
       body: expensesAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const SkeletonList(count: 4, itemHeight: 112),
         error: (err, _) => Center(child: Text('Error loading expenses: $err')),
         data: (expenses) {
           final totalSpent = expenses
@@ -193,8 +193,9 @@ class _DashboardPlacesCard extends StatelessWidget {
     final theme = Theme.of(context);
     final count = trip.placeCount;
 
-    return Card(
-      key: const Key('dashboard_places_card'),
+    return PressScale(
+      child: Card(
+        key: const Key('dashboard_places_card'),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: () => context.push('/trips/${trip.id}/places'),
@@ -240,6 +241,7 @@ class _DashboardPlacesCard extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }
@@ -260,8 +262,9 @@ class _DashboardItineraryCard extends StatelessWidget {
             ? '$done of $total done • Next: ${trip.nextItineraryTitle}'
             : 'All $total planned activities completed!');
 
-    return Card(
-      key: const Key('dashboard_itinerary_card'),
+    return PressScale(
+      child: Card(
+        key: const Key('dashboard_itinerary_card'),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: () => context.push('/trips/${trip.id}/itinerary'),
@@ -312,6 +315,7 @@ class _DashboardItineraryCard extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }
@@ -341,8 +345,9 @@ class _DashboardGalleryShareRow extends StatelessWidget {
       children: [
         if (showGallery) ...[
           Expanded(
-            child: Card(
-              key: const Key('dashboard_gallery_card'),
+            child: PressScale(
+              child: Card(
+                key: const Key('dashboard_gallery_card'),
               child: InkWell(
                 borderRadius: BorderRadius.circular(12),
                 onTap: () => context.push('/trips/${trip.id}/gallery'),
@@ -394,12 +399,14 @@ class _DashboardGalleryShareRow extends StatelessWidget {
                 ),
               ),
             ),
+            ),
           ),
           const SizedBox(width: 10),
         ],
         Expanded(
-          child: Card(
-            key: const Key('dashboard_share_card_btn'),
+          child: PressScale(
+            child: Card(
+              key: const Key('dashboard_share_card_btn'),
             child: InkWell(
               borderRadius: BorderRadius.circular(12),
               onTap: () => TripShareCardSheet.show(
@@ -452,6 +459,7 @@ class _DashboardGalleryShareRow extends StatelessWidget {
                 ),
               ),
             ),
+          ),
           ),
         ),
       ],
