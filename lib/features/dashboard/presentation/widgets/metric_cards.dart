@@ -109,8 +109,13 @@ class _HeroBudgetCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final reduced = Motion.reduced(context);
     const onHero = Colors.white;
-    return Container(
+    final clampedPct = (progress * 100).clamp(0, 999).toDouble();
+
+    return AnimatedContainer(
+      duration: reduced ? Duration.zero : Motion.medium,
+      curve: Motion.emphasized,
       decoration: BoxDecoration(
         gradient: isOverBudget
             ? const LinearGradient(
@@ -130,62 +135,104 @@ class _HeroBudgetCard extends StatelessWidget {
           ),
         ],
       ),
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Text(
-                'Spent so far',
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: onHero.withValues(alpha: 0.85),
-                  fontWeight: FontWeight.w600,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: IgnorePointer(
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween<double>(begin: -0.8, end: 1.8),
+                  duration: reduced
+                      ? Duration.zero
+                      : const Duration(milliseconds: 950),
+                  curve: Motion.emphasized,
+                  builder: (context, t, _) {
+                    if (t >= 1.75) return const SizedBox.shrink();
+                    return DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment(-1.0 + t * 1.4, -0.7),
+                          end: Alignment(t * 1.4, 0.7),
+                          colors: [
+                            Colors.transparent,
+                            onHero.withValues(alpha: 0.14),
+                            Colors.transparent,
+                          ],
+                          stops: const [0.0, 0.5, 1.0],
+                        ),
+                      ),
+                    );
+                  },
                 ),
-              ),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: onHero.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  '${(progress * 100).clamp(0, 999).toStringAsFixed(0)}% used',
-                  style: const TextStyle(
-                    color: onHero,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: AnimatedMoney(
-              paise: spentPaise,
-              currencyCode: trip.currency,
-              style: theme.textTheme.displaySmall?.copyWith(
-                color: onHero,
-                fontSize: 26,
-                fontWeight: FontWeight.w800,
               ),
             ),
-          ),
-          const SizedBox(height: 14),
-          AnimatedProgressBar(
-            value: progress,
-            height: 10,
-            color: onHero,
-            backgroundColor: onHero.withValues(alpha: 0.22),
-          ),
-        ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        'Spent so far',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: onHero.withValues(alpha: 0.85),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const Spacer(),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: onHero.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: TweenAnimationBuilder<double>(
+                          tween: Tween<double>(begin: 0, end: clampedPct),
+                          duration: reduced ? Duration.zero : Motion.long,
+                          curve: Motion.emphasized,
+                          builder: (context, pct, _) => Text(
+                            '${pct.toStringAsFixed(0)}% used',
+                            style: const TextStyle(
+                              color: onHero,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: AnimatedMoney(
+                      paise: spentPaise,
+                      currencyCode: trip.currency,
+                      style: theme.textTheme.displaySmall?.copyWith(
+                        color: onHero,
+                        fontSize: 26,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  AnimatedProgressBar(
+                    value: progress,
+                    height: 10,
+                    color: onHero,
+                    backgroundColor: onHero.withValues(alpha: 0.22),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -211,6 +258,7 @@ class _MetricCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final reduced = Motion.reduced(context);
 
     return Card(
       child: Padding(
@@ -221,13 +269,23 @@ class _MetricCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Container(
+                AnimatedContainer(
+                  duration: reduced ? Duration.zero : Motion.medium,
+                  curve: Motion.emphasized,
                   padding: const EdgeInsets.all(6),
                   decoration: BoxDecoration(
                     color: tint.withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: Icon(icon, size: 15, color: tint),
+                  child: AnimatedSwitcher(
+                    duration: reduced ? Duration.zero : Motion.short,
+                    child: Icon(
+                      icon,
+                      key: ValueKey<IconData>(icon),
+                      size: 15,
+                      color: tint,
+                    ),
+                  ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -261,12 +319,16 @@ class _MetricCard extends StatelessWidget {
             FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
-              child: Text(
-                subtitle,
-                maxLines: 1,
-                style: TextStyle(
-                  fontSize: 11,
-                  color: theme.colorScheme.onSurfaceVariant,
+              child: AnimatedSwitcher(
+                duration: reduced ? Duration.zero : Motion.short,
+                child: Text(
+                  subtitle,
+                  key: ValueKey<String>(subtitle),
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
             ),
